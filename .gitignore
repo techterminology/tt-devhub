@@ -6,6 +6,7 @@
 !/.gitignore
 !/.env.example
 !/README.md
+!/LICENSE
 !/server.js
 !/devhub
 !/install-agent.sh
