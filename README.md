@@ -31,15 +31,69 @@ One **hub** runs the web UI. Every other server runs a small **agent** (the same
 | [docs/06-security.md](docs/06-security.md) | everyone who touches the code | Secrets policy, what never goes to git, secret scan, token rotation |
 | [docs/07-architecture.md](docs/07-architecture.md) | developers changing the code | How the code is organised, data files, request flow |
 
-## Quick start (hub)
+## Quick start: one command
+
+Copy the zip to the server (as a normal user, not root), then:
 
 ```bash
-git clone <this-repo> ~/tt-devhub && cd ~/tt-devhub
-npm ci --omit=dev
-cp .env.example .env && chmod 600 .env     # fill in: see docs/01-setup-hub.md
-pm2 start server.js --name tt-devhub --no-treekill && pm2 save
-# open http://127.0.0.1:5393 (or your PUBLIC_URL) and sign in as ADMIN_USERNAME
+unzip tt-devhub-*.zip && cd tt-devhub
+bash install.sh
 ```
+
+The installer asks a few questions, one at a time:
+
+1. Your domain, e.g. `devhub.yourcompany.com`.
+2. The admin username.
+3. A password (or press Enter and it makes a strong one).
+4. The port.
+5. A name for this server.
+6. How to do HTTPS: Cloudflare Tunnel, nginx + Let's Encrypt, or skip.
+7. Whether to add voice typing.
+
+It then does the rest by itself:
+
+1. Installs Node, pm2 and Claude Code if they are missing.
+2. Runs `npm ci`.
+3. Writes `.env` with random secrets and locks it with `chmod 600`.
+4. Starts the portal with pm2.
+5. Connects your domain over HTTPS.
+6. Checks that the portal answers.
+7. Prints your link.
+
+Running it again is safe, because it keeps your `.env`. The details and the manual steps are in [docs/01-setup-hub.md](docs/01-setup-hub.md).
+
+```
+  ━━ 1. Tools: Node.js, pm2, Claude Code
+    ✓ Node.js v22.x   ✓ pm2   ✓ Claude Code signed in
+  ━━ 2. A few questions
+    ? Domain for the portal: devhub.yourcompany.com
+    ? Admin username [admin]: owner
+    ? Admin password [Enter = generate a strong one]:
+    ? How should devhub.yourcompany.com reach this server over HTTPS?  1) Cloudflare Tunnel …
+  ━━ 3–7. packages · .env · pm2 · HTTPS · final check
+  ╭───────────────────────────────────────────╮
+  │  TT DevHub is live                        │
+  │  Open:  https://devhub.yourcompany.com    │
+  ╰───────────────────────────────────────────╯
+```
+
+## Folder map
+
+Every folder has its own `README.md` that explains what is inside.
+
+| Path | What |
+|---|---|
+| `install.sh` | One-command installer for the hub (interactive) |
+| `server.js` | The whole backend: API, Claude runner, agent relay, docs and share pages |
+| `public/` | The web app: portal UI, sign-in page, landing page, PWA files ([README](public/README.md)) |
+| `docs/` | These guides plus their screenshots ([README](docs/README.md)) |
+| `tools/` | Release zip, secret scan, screenshot scripts ([README](tools/README.md)) |
+| `stt/` | Optional voice transcription worker (Whisper) ([README](stt/README.md)) |
+| `brand/` | Logo and icon source files ([README](brand/README.md)) |
+| `devhub` | Command-line client for the hub API |
+| `install-agent.sh` | Installer for the *other* servers (served by the hub as a one-liner) |
+| `restart-when-idle.sh` | Restart pm2 only when no Claude run is going |
+| `.env.example` | Every setting, with comments. The real `.env` is never committed. |
 
 > **Never commit `.env` or any data file.** The repo uses an *allow-list* `.gitignore`: only listed source files can be committed. Run `tools/secret-scan.sh` before every push. See [docs/06-security.md](docs/06-security.md).
 

@@ -1,6 +1,51 @@
 # 1. Install the hub
 
-The hub is the one server that serves the web portal. It also runs Claude Code for its own projects. Plan about 30 minutes.
+The hub is the one server that serves the web portal. It also runs Claude Code for its own projects.
+
+## 1.0 One-command install (recommended, about 5 minutes)
+
+Sign in to the server as a **normal user, not root**, copy the zip there, and run:
+
+```bash
+unzip tt-devhub-*.zip && cd tt-devhub
+bash install.sh
+```
+
+The installer asks these questions, one at a time. Press Enter to accept the value shown in `[brackets]`.
+
+| Question | Example | Notes |
+|---|---|---|
+| Domain for the portal | `devhub.yourcompany.com` | Leave empty to run it on this server only, for now |
+| Admin username | `owner` | The one owner account |
+| Admin password | Enter = generate | A generated password is shown **once** at the end. Save it. |
+| Local port | `5393` | It checks that the port is free |
+| Name of this machine | `main` | Shown in the server list |
+| Admin only from this server / Tailscale? | `n` | `y` blocks admin sign-in through the public URL |
+| Contact e-mail | optional | Used for Let's Encrypt and push notifications |
+| HTTPS method | `1` | 1 = Cloudflare Tunnel, 2 = nginx + Let's Encrypt, 3 = skip |
+| Voice typing | `n` | About 1.5 GB of Python packages. Needs `python3-venv`. |
+
+**What it does, in order:**
+
+1. **Tools.** It checks Node 18+ and installs Node 22 with `nvm` if Node is missing, all inside your home folder with no sudo. It also installs pm2 and the Claude Code CLI if they are missing. If Claude Code is not signed in yet, it tells you to run `claude` → `/login` in a second terminal and waits for you.
+2. **Packages.** It runs `npm ci --omit=dev`.
+3. **`.env`.** It writes all settings, a random API token and push-notification keys. The file gets `chmod 600`. If an `.env` already exists, it asks whether to keep it, and keeps a backup either way.
+4. **pm2.** It starts the portal as `tt-devhub` with `--no-treekill` and runs `pm2 save`. It also offers to turn on auto-start after a reboot (one sudo command).
+5. **HTTPS:**
+   - **Cloudflare Tunnel.** It downloads `cloudflared` if needed. It opens the Cloudflare login link (you click **Authorize** once). Then it creates the tunnel, points your domain at it, writes the config and runs the tunnel as the pm2 app `tt-devhub-tunnel`.
+   - **nginx.** It writes a site for your domain, tests the config and reloads nginx. Then it gets a Let's Encrypt certificate with certbot. It never touches an nginx site it did not create.
+6. **Final check.** It calls the portal locally and on your domain. Then it prints the link, the admin name and, if it generated one, the password.
+
+It is safe to run again, for example after unzipping a newer version. It keeps `.env` and restarts pm2.
+
+**For scripts or CI**, use non-interactive mode:
+
+```bash
+TT_DOMAIN=devhub.yourcompany.com TT_ADMIN=owner TT_HTTPS=none bash install.sh --yes
+# other variables: TT_PASSWORD TT_PORT TT_SERVER_NAME TT_VOICE=y TT_LOCAL_ONLY=y TT_EMAIL TT_PM2_NAME
+```
+
+The sections below are the **manual** way. They are the same steps the installer runs, so you can read them to understand the setup or to fix it by hand.
 
 ## 1.1 Requirements
 
@@ -65,7 +110,7 @@ nano .env
 pm2 start server.js --name tt-devhub --no-treekill
 pm2 save
 pm2 startup          # run the printed sudo command once, so it starts after a reboot
-curl -s http://127.0.0.1:5393/login | head -3      # should print HTML
+curl -s http://127.0.0.1:5393/ | head -3           # should print HTML
 ```
 
 > **Always use `--no-treekill`.** Without it, every pm2 restart also kills the running Claude jobs, and queued messages fail. See [05-operations.md](05-operations.md#restart-without-losing-work).

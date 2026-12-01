@@ -47,6 +47,10 @@ pm2 start restart-when-idle.sh --name tt-devhub-restart --no-autorestart
 
 ## Updating the code
 
+**From a new zip:** unzip it over the old folder from its parent, e.g. `cd ~ && unzip -o tt-devhub-*.zip` (it unpacks into `tt-devhub/`). Then run `bash install.sh` and answer **y** to "keep .env". Your `.env` and data files are not in the zip, so they are never overwritten.
+
+**From git:**
+
 ```bash
 cd ~/tt-devhub
 git pull
@@ -71,7 +75,7 @@ The agents on the other servers update themselves within about a minute: they co
 
 | Symptom | Check / fix |
 |---|---|
-| Portal does not load | `pm2 status`; `curl 127.0.0.1:5393/login`; `pm2 logs tt-devhub --err` |
+| Portal does not load | `pm2 status`; `curl 127.0.0.1:5393/`; `pm2 logs tt-devhub --err` |
 | Login works locally but not via the public URL | `PUBLIC_URL` must be the exact https address. With `ADMIN_LOCAL_ONLY=true` the admin can't sign in through the tunnel (by design). |
 | Mic button does nothing | The page must be on https. The browser or phone must allow the mic. For the home-screen app, install server voice (setup §1.7). |
 | Voice: "speech-to-text is not installed" | create `stt/venv` and `pip install -r stt/requirements.txt` |

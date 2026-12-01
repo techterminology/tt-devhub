@@ -18,10 +18,14 @@ The only npm dependencies are `ssh2` (for adding a server over SSH), `web-push` 
 | `public/login.html`, `public/landing.html` | Sign-in page; public `/about` landing page. |
 | `public/sw.js`, `manifest.webmanifest`, icons | Installable app and push notifications. |
 | `devhub` | Admin CLI (`devhub ls`, `devhub run "…"`, `devhub user add …`, `devhub server add …`). Uses `ADMIN_TOKEN`. |
+| `install.sh` | One-command interactive installer for the **hub**: tools, `npm ci`, `.env`, pm2, HTTPS and a health check. It is safe to re-run. |
 | `install-agent.sh` | Installer for other servers. The hub serves it at `/agent/install.sh` with its URL filled in. |
 | `restart-when-idle.sh` | Restarts the hub safely once Claude runs have finished. |
 | `stt/worker.py` | Whisper speech-to-text worker. It is started on demand and stops after 10 idle minutes. |
 | `tools/` | Secret scan, release zip, and the landing-page screenshot generator. |
+| `docs/` | These guides. `server.js` renders them with its own small Markdown renderer (`mdHtml`) for the portal Docs page and the public share docs site (`sharePage`). |
+
+Each folder has a `README.md` that explains its files.
 
 ## `server.js` map (search for these section headers)
 

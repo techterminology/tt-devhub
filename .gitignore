@@ -9,6 +9,7 @@
 !/LICENSE
 !/server.js
 !/devhub
+!/install.sh
 !/install-agent.sh
 !/restart-when-idle.sh
 !/package.json
@@ -22,6 +23,7 @@
 /stt/*
 !/stt/worker.py
 !/stt/requirements.txt
+!/stt/README.md
 # never, anywhere
 .env
 .env.*
