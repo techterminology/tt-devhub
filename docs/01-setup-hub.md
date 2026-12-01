@@ -144,6 +144,20 @@ stt/venv/bin/pip install -r stt/requirements.txt
 6. Go to **Servers** and add the other servers ([02-add-servers.md](02-add-servers.md)).
 7. On your phone, open the portal, choose *Add to Home Screen*, allow notifications and test the mic.
 
+What you should see:
+
+![Sign-in page](img/login.webp)
+*Sign-in page*
+
+![Step 2: Settings](img/settings.webp)
+*Step 2: Settings*
+
+![Step 3: Claude accounts](img/accounts.webp)
+*Step 3: Claude accounts*
+
+![Step 4: Team](img/team.webp)
+*Step 4: Team*
+
 ## 1.9 Public landing page (optional)
 
 `/about` is a public, SEO-friendly product page. It uses screenshots with **fictional data** from `public/landing-img/`.

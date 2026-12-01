@@ -2991,8 +2991,9 @@ async function handle(req, res) {
   const STATIC = { '/vendor/cm-bundle.js': 'application/javascript; charset=utf-8', '/vendor/cm-bundle.css': 'text/css; charset=utf-8', '/icon.svg': 'image/svg+xml', '/favicon.ico': 'image/png', '/favicon-32.png': 'image/png', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png',
     '/apple-touch-icon.png': 'image/png', '/manifest.webmanifest': 'application/manifest+json' };
   // public share link (admin-created, expiring, revocable): docs + zip without sign-in
-  { const sm = req.method === 'GET' && p.match(/^\/share\/([\w-]{20,64})(\/download)?\/?$/); if (sm) {
+  { const sm = req.method === 'GET' && p.match(/^\/share\/([\w-]{20,64})(\/download|\/img\/([a-z0-9-]{1,40})\.webp)?\/?$/); if (sm) {
     const x = liveShare(sm[1]); if (!x) { res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex', ...SEC_HEADERS }); return res.end('<!doctype html><meta name="viewport" content="width=device-width"><p style="font:16px system-ui;margin:40px;text-align:center">This link has expired or was turned off.</p>'); }
+    if (sm[3]) return sendDocImg(res, sm[3]);
     if (!sm[2]) { x.views = (x.views || 0) + 1; saveShares(); audit({ username: 'public' }, 'share-view', { id: x.id, ip: clientIp(req) }); return sharePage(res, x); }
     const r = latestRelease(); if (!r) return send(res, 404, 'Not found', 'text/plain');
     x.downloads = (x.downloads || 0) + 1; saveShares(); audit({ username: 'public' }, 'share-download', { id: x.id, file: r.name, ip: clientIp(req) });
@@ -3020,6 +3021,7 @@ async function handle(req, res) {
   if (!u.viaToken && req.method === 'POST' && req.headers['x-requested-with'] !== 'devhub') return send(res, 403, { error: 'bad origin' });
   const target = (url.searchParams.get('server') || '').toLowerCase();
   if (target && target !== SERVER_NAME && !HUB_ONLY.test(p)) return proxy(req, res, u, target, url);
+  { const im = req.method === 'GET' && p.match(/^\/api\/docs\/img\/([a-z0-9-]{1,40})\.webp$/); if (im) return sendDocImg(res, im[1]); }
   if (p === '/api/release/download' && req.method === 'GET') { // admin only: the clean source zip built by tools/make-release.sh
     if (!isAdmin(u)) return send(res, 403, { error: 'admin only' });
     const r = latestRelease(); if (!r) return send(res, 404, { error: 'no release built yet' });
@@ -3411,6 +3413,9 @@ const DOCS = [
   { id: 'ops', file: 'docs/05-operations.md', title: 'Operations' },
   { id: 'security', file: 'docs/06-security.md', title: 'Security & secrets' },
   { id: 'architecture', file: 'docs/07-architecture.md', title: 'Architecture' }];
+const DOC_IMG = n => /^[a-z0-9-]{1,40}$/.test(n) && path.join(ROOT, 'docs', 'img', n + '.webp');
+function sendDocImg(res, n) { const f = DOC_IMG(n); if (!f || !fs.existsSync(f)) return send(res, 404, 'Not found', 'text/plain');
+  res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex' }); return pipeFile(f, res); }
 const docsFor = u => DOCS.filter(d => (d.all || isAdmin(u)) && fs.existsSync(path.join(ROOT, d.file)));
 route('GET', /^\/api\/docs$/, async (req, m, url, u) => ({ docs: docsFor(u).map(d => ({ id: d.id, title: d.title })) }));
 route('GET', /^\/api\/docs\/([a-z]+)$/, async (req, m, url, u) => {
@@ -3461,8 +3466,9 @@ route('POST', /^\/api\/shares\/([\w-]+)\/revoke$/, async (req, m, url, u) => {
   x.revoked = Date.now(); saveShares(); audit(u, 'share-revoke', { id: x.id, label: x.label }); return { ok: true };
 });
 const escH = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-function mdHtml(md, docIds) {
-  const inl = t => { const cs = []; return escH(t).replace(/`([^`]+)`/g, (a, c) => '\u0000' + (cs.push(c) - 1) + '\u0000').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
+function mdHtml(md, docIds, imgBase) {
+  const inl = t => { const cs = []; return escH(t).replace(/`([^`]+)`/g, (a, c) => '\u0000' + (cs.push(c) - 1) + '\u0000')
+    .replace(/!\[([^\]]*)\]\((?:docs\/)?img\/([a-z0-9-]{1,40})\.webp\)/g, (a, alt, n) => imgBase ? `<img class="shot" src="${imgBase}${n}.webp" alt="${alt}" loading="lazy">` : '').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (a, l, h) => { const d = DOCS.find(x => h.replace(/^\.?\/?/, '').replace(/#.*/, '') === x.file || h.endsWith('/' + x.file.split('/').pop()) || h === x.file.split('/').pop());
       if (d && docIds.includes(d.id)) return `<a href="#${d.id}">${l}</a>`; return /^https?:/.test(h.replace(/&amp;/g, '&')) ? `<a href="${h}" rel="noopener noreferrer" target="_blank">${l}</a>` : l; }).replace(/\u0000(\d+)\u0000/g, (a, k) => '<code>' + cs[k] + '</code>'); };
   const L = md.replace(/\r/g, '').split('\n'), out = []; let i = 0;
@@ -3489,7 +3495,7 @@ function mdHtml(md, docIds) {
 async function sharePage(res, x) {
   const r = latestRelease(), docs = DOCS.filter(d => fs.existsSync(path.join(ROOT, d.file))), ids = docs.map(d => d.id);
   const order = ['overview', 'setup', 'servers', 'admin', 'team', 'ops', 'security', 'architecture'], list = order.map(id => docs.find(d => d.id === id)).filter(Boolean);
-  const secs = await Promise.all(list.map(async d => `<section id="${d.id}">${mdHtml(await fsp.readFile(path.join(ROOT, d.file), 'utf8'), ids)}</section>`));
+  const secs = await Promise.all(list.map(async d => `<section id="${d.id}">${mdHtml(await fsp.readFile(path.join(ROOT, d.file), 'utf8'), ids, '/share/' + x.token + '/img/')}</section>`));
   const fmtD = t => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>TT DevHub · documentation &amp; source</title><link rel="icon" href="/favicon-32.png">
 <style>*{box-sizing:border-box}body{margin:0;font:15px/1.65 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#2b2622;background:#faf8f5}a{color:#c2552d}
@@ -3503,7 +3509,7 @@ h1{font-size:26px;margin:22px 0 10px}h2{font-size:19px;margin:26px 0 8px}h3{font
 code{background:#f4efe9;border:1px solid #ebe3da;border-radius:5px;padding:1px 5px;font:13px ui-monospace,SFMono-Regular,Menlo,monospace;color:#a8461f}
 pre{background:#f7f4f0;border:1px solid #ece6df;border-radius:10px;padding:12px 14px;overflow:auto}pre code{background:none;border:0;padding:0;color:#2b2622}
 .tw{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0}th,td{border:1px solid #ece6df;padding:7px 10px;text-align:left;vertical-align:top}th{background:#f7f4f0}
-blockquote{margin:10px 0;padding:8px 14px;border-left:3px solid #e3b9a5;background:#fbf6f2;border-radius:0 8px 8px 0}hr{border:0;border-top:1px solid #ece6df}
+img.shot{display:block;max-width:100%;height:auto;margin:14px auto 4px;border:1px solid #ece6df;border-radius:10px;box-shadow:0 2px 10px rgba(60,40,20,.08)}td img.shot{margin:4px auto}img.shot~i{display:block;text-align:center;color:#8a8178;font-size:13px;margin-bottom:10px}blockquote{margin:10px 0;padding:8px 14px;border-left:3px solid #e3b9a5;background:#fbf6f2;border-radius:0 8px 8px 0}hr{border:0;border-top:1px solid #ece6df}
 @media(max-width:860px){.wrap{grid-template-columns:minmax(0,1fr);padding:14px}.side{position:static}main section{padding:4px 18px 16px}}</style></head><body>
 <div class="top"><img src="/icon-192.png" alt=""><div><b>TT DevHub</b><br><span>Documentation &amp; source package${x.label ? ' · ' + escH(x.label) : ''}</span></div></div>
 <div class="wrap"><aside class="side"><div class="card"><b>Source code (zip)</b>${r ? `<a class="dl" href="/share/${x.token}/download">⬇ Download zip</a><div class="meta">${escH(r.name)} · ${(r.size / 1048576).toFixed(1)} MB<br>sha256 ${escH((r.sha256 || '').slice(0, 16))}…<br>Link valid until ${fmtD(x.expires)} IST</div>` : '<p class="meta">No package available.</p>'}</div>

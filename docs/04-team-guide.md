@@ -2,6 +2,8 @@
 
 Welcome! TT DevHub lets you work with **Claude Code** (an AI developer) on our servers, from a laptop or a phone. Read this once; it takes 10 minutes.
 
+> The screenshots use a demo portal with fictional people and projects. Yours looks the same.
+
 ## Day 1 checklist
 
 1. Open the portal link the admin gave you and sign in with your username and password.
@@ -11,6 +13,14 @@ Welcome! TT DevHub lets you work with **Claude Code** (an AI developer) on our s
 5. Open **Projects** and look at the projects you were given. You only see the projects and folders the admin gave you.
 6. Send your first message (see below) and read the answer.
 
+![Step 1: sign in with the username and password the admin gave you](img/login.webp)
+*Step 1: sign in with the username and password the admin gave you*
+
+After you sign in you land on **your workspace**:
+
+![A developer's Dashboard: my sessions, next steps, notes and digest](img/dev-workspace.webp)
+*A developer's Dashboard: my sessions, next steps, notes and digest*
+
 ## The Code page
 
 1. **Pick the server and project** at the top. Each browser tab remembers its own server, so you can keep two servers open in two tabs.
@@ -19,6 +29,21 @@ Welcome! TT DevHub lets you work with **Claude Code** (an AI developer) on our s
 4. Claude works step by step. It reads files, edits code and runs commands, and you see every step live.
 5. **While Claude is working** you can still type. Your message is **queued** and sent as soon as Claude is free. Nothing is lost, even if the portal restarts.
 6. **Stop** ends the current run.
+
+**Step 1: the session list.** Pick the server at the top, then open a session or click **New**.
+
+![Code page: sessions grouped by project, pinned ones on top](img/code-list.webp)
+*Code page: sessions grouped by project, pinned ones on top*
+
+**Step 2: chat.** Each step Claude takes (read a file, edit, run a command) appears as a line you can open. When Claude needs your OK, a card appears with **Allow** and **Deny**.
+
+![A chat: Claude fixed the checkout total and asks before deploying](img/code-chat.webp)
+*A chat: Claude fixed the checkout total and asks before deploying*
+
+**Projects** shows only the projects you were given:
+
+![Projects you can work in](img/projects.webp)
+*Projects you can work in*
 
 ### Files and images
 
@@ -39,6 +64,12 @@ What you can attach:
 - Tap 🎤 and speak in **Gujarati, Hindi, English or a mix**. It stops by itself when you pause. On a phone you can also **hold** 🎤 to talk.
 - You see the text while you speak. Check it, then send.
 - Audio is transcribed on our own server; it is not sent to any outside service.
+
+**On the phone** the same portal fits the screen. Add it to the Home Screen and it opens like an app:
+
+| Session list | Chat | Typing with the mic |
+|---|---|---|
+| ![Phone list](img/phone-list.webp) | ![Phone chat](img/phone-chat.webp) | ![Phone voice](img/phone-voice.webp) |
 
 ### Permission modes
 
@@ -62,6 +93,9 @@ When your message is short or unclear, the **prompt coach** asks *"Did you mean 
 - **Send mine**.
 
 You can switch the automatic check off in the card; the ✨ button still checks a prompt on demand.
+
+![The prompt coach turns "checkout total is wrong fix it" into a clear request](img/code-coach.webp)
+*The prompt coach turns "checkout total is wrong fix it" into a clear request*
 
 A good prompt has **what, where, the expected result and how to check it**:
 
@@ -91,8 +125,18 @@ Your dashboard shows:
 
 Need something from the admin, such as a bug fix, a new feature or access? Go to **Requests**, then **New**, and describe it by typing or by voice, with screenshots.
 
+
+![New request panel: title, details, screenshots, voice](img/request-new.webp)
+*New request panel: title, details, screenshots, voice*
 - An AI assistant may ask a few questions so the request is complete.
 - You are notified when the admin replies, approves it or the build finishes.
+
+### Files
+
+If the admin gave you **Files**, you can browse your project folders, open a file and edit it.
+
+![Files: open a file and edit it](img/files.webp)
+*Files: open a file and edit it*
 
 ## Rules
 

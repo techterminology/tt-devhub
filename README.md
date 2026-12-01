@@ -10,6 +10,9 @@ TT DevHub is a private web portal for a development team to use **Claude Code on
 
 One **hub** runs the web UI. Every other server runs a small **agent** (the same `server.js`), which connects *out* to the hub over HTTPS. The servers need no open ports and no VPN.
 
+![TT DevHub: Claude Code chat with a permission card (demo data)](docs/img/code-chat.webp)
+*TT DevHub: Claude Code chat with a permission card (demo data)*
+
 ```
  browser / phone ──HTTPS──▶  HUB (server.js + public/)  ◀──HTTPS long-poll──  AGENT on server B
                               │  runs `claude -p` jobs                         AGENT on server C …

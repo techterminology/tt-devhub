@@ -22,6 +22,14 @@ Each extra server runs the **agent**: the same `server.js` in agent mode, under 
    ```
 3. Within about 20 seconds, the server shows **connected** in the Servers page.
 
+![Add server panel: name the server and copy the one-line command](img/server-add.webp)
+*Add server panel: name the server and copy the one-line command*
+
+When the agent is running, its card turns **online**:
+
+![Servers: every connected server with sessions, live jobs and agent version](img/servers.webp)
+*Servers: every connected server with sessions, live jobs and agent version*
+
 The installer does the following:
 
 - Downloads the agent into `~/tt-devhub`. The download is allowed only with that server's token.

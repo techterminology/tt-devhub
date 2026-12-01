@@ -2,6 +2,16 @@
 
 There is exactly **one admin**, the `ADMIN_USERNAME` from `.env`. Everyone else is a team member that the admin creates.
 
+> All screenshots in these docs use a **demo hub with fictional data** (admin *rahul*, developers *aarav*, *meera*, *rohan*, *isha*, servers *web-prod*, *api-node* …). Your portal looks the same, with your own names.
+
+![Sign-in page: username and password](img/login.webp)
+*Sign-in page: username and password*
+
+After you sign in, the **Dashboard** opens. It shows health alerts at the top, then team usage, the daily digest and your own workspace.
+
+![Admin Dashboard: alerts, team activity and usage](img/dashboard.webp)
+*Admin Dashboard: alerts, team activity and usage*
+
 ## Menu map
 
 | Group | Page | Use it for |
@@ -21,9 +31,25 @@ There is exactly **one admin**, the `ADMIN_USERNAME` from `.env`. Everyone else 
 | | Claude accounts | Plans, 5-hour and weekly limits, auto-switch, auto-retry |
 | | Settings | Brand and logos, marketing profile, AI review of requests |
 
+The menu is always on the left. On a phone it opens from the ☰ button.
+
 ## Team
 
 Go to **Team**, then **Add member**, and fill in:
+
+![Team page: every member with kind, preset, projects and last sign-in](img/team.webp)
+*Team page: every member with kind, preset, projects and last sign-in*
+
+**Step by step:**
+
+1. Open **Team** in the menu.
+2. Click **Add member** (top right). A panel opens on the right.
+3. Fill in the fields below and click **Create**.
+
+![Add member panel: username, password, kind, preset, folders and modes](img/team-add.webp)
+*Add member panel: username, password, kind, preset, folders and modes*
+
+The fields:
 
 - **Username and password.** Share the password privately. The member can change it later.
 - **Kind:**
@@ -51,9 +77,30 @@ To disable a member, use **Disable**. Disabling keeps their history; **Delete** 
 
 When a member's Claude run wants to do something their mode does not allow, the run pauses. The admin gets a push notification and an entry in **Approvals**. Approve or deny it, and the run continues or stops.
 
+![Approvals: aarav's Claude wants to run a build and deploy command](img/approvals.webp)
+*Approvals: aarav's Claude wants to run a build and deploy command*
+
+1. Read **who** asked, the **session** and the exact **command** or file change.
+2. **Allow once** runs just this step. **Allow for this session** also allows the same kind of step later in that session.
+3. To refuse, type a short reason (Claude reads it) and click **Deny**.
+4. Click **Enable browser alerts** once, so you hear about approvals even when the tab is in the background.
+
 ## Projects
 
 Projects follow a standard structure: **Project → server + folders → groups → sessions**.
+
+![Projects: each card shows the key, server, folder, sessions today and members](img/projects.webp)
+*Projects: each card shows the key, server, folder, sessions today and members*
+
+**Create a project:**
+
+1. Open **Projects** and click **New project**.
+2. Enter the name and a short key (e.g. `SHOP`), pick the server and the folder(s).
+3. Add the members and, if you like, groups such as *Backend* or *Bugs*.
+4. Click **Save**. Members see it at once.
+
+![New project panel](img/project-new.webp)
+*New project panel*
 
 - Each project has a short key (e.g. `SHOP`), a server, one or more folders, members and groups (e.g. *Backend*, *Bugs*).
 - Sessions started in a project folder belong to that project automatically. Members can pin a session, move it into a group or mark it private.
@@ -62,6 +109,9 @@ Projects follow a standard structure: **Project → server + folders → groups 
 ## Claude accounts
 
 This page shows every connected Claude plan with its **5-hour** and **weekly** usage, history charts and switch events.
+
+![Claude accounts: usage per plan, limits and auto-switch](img/accounts.webp)
+*Claude accounts: usage per plan, limits and auto-switch*
 
 - **Connect account** signs in to a Claude plan through the browser (OAuth). No API key is needed, and the token is stored only on the hub, in a `chmod 600` file.
 - **Auto-switch:**
@@ -74,6 +124,9 @@ This page shows every connected Claude plan with its **5-hour** and **weekly** u
 ## Requests
 
 Team members describe a problem or idea, typed or by voice, with screenshots.
+
+![Requests: each request with status, priority and the AI summary](img/requests.webp)
+*Requests: each request with status, priority and the AI summary*
 
 - With **AI review** on (in Settings), Claude asks the member any missing questions, then writes a clean summary with a priority and an effort estimate.
 - When it is ready, you can approve it and start the build in one click. The requester is notified at every step.
@@ -88,6 +141,20 @@ Every evening at 20:30 IST, the hub writes a digest for each person:
 
 It appears on the Dashboard. The admin can also generate one on demand.
 
+## Sessions, Files and Archive
+
+- **Sessions** lists every Claude Code session on the selected server. Search by text, filter by person or project, and open any of them.
+
+![Sessions: search and filter every chat](img/sessions.webp)
+*Sessions: search and filter every chat*
+
+- **Files** is a file browser for the server. Click a folder on the left, open a file and edit it; **Save** writes it back. Members only see their project folders.
+
+![Files: browsing /srv/shop-frontend and opening src/lib/cart.ts](img/files.webp)
+*Files: browsing /srv/shop-frontend and opening src/lib/cart.ts*
+
+- **Archive** keeps chats that were archived. Restore one with one click.
+
 ## Security monitoring
 
 **Apps & sites** checks every server for suspicious processes:
@@ -98,8 +165,40 @@ It appears on the Dashboard. The admin can also generate one on demand.
 
 A finding shows the server, the user, the command and the time.
 
+![Apps & sites: websites, pm2 apps, uptime and the security scan](img/apps.webp)
+*Apps & sites: websites, pm2 apps, uptime and the security scan*
+
 Some findings are false alarms. A typical one is "program file was deleted" under `node_modules` after a `pnpm install` or `prisma generate` on a running app. Restart that app and the finding goes away. Investigate everything else.
 
 ## Sign-in alerts
 
+![Sign-ins: who signed in, from which city and device; failed attempts in red](img/signins.webp)
+*Sign-ins: who signed in, from which city and device; failed attempts in red*
+
+
 The admin gets a push notification when a member signs in outside office hours or from a new device. To allow the admin login only from localhost or Tailscale, set `ADMIN_LOCAL_ONLY=true` in `.env`.
+
+## Activity
+
+Every action is logged: sessions started, files saved, approvals, user changes, shares. Filter by person or action.
+
+![Activity: the full audit history](img/activity.webp)
+*Activity: the full audit history*
+
+## Settings
+
+Set the brand name and logos, the marketing profile (brand voice for marketing users) and whether Claude pre-reviews Requests.
+
+![Settings: brand, marketing profile and AI review](img/settings.webp)
+*Settings: brand, marketing profile and AI review*
+
+## Docs and the public link
+
+The **Docs** page shows these guides inside the portal. On the left, the admin can:
+
+1. **Download zip**: the source code package (no `.env`, no data, secret-scanned).
+2. **Create public link**: type who it is for, pick how many days, click **Create public link**. Anyone with that link can read the docs (with these screenshots) and download the zip, without signing in, until it expires.
+3. **Copy link** to share it, **Turn off** to stop it at once.
+
+![Docs page with the zip and a public link for a new developer](img/docs.webp)
+*Docs page with the zip and a public link for a new developer*
