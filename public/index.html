@@ -597,7 +597,7 @@ kbd{font:11.5px ui-monospace,monospace;border:1px solid var(--line2);border-bott
 .dx{display:grid;grid-template-columns:250px 1fr;gap:16px;align-items:start}
 .dx-side{padding:8px;position:sticky;top:12px}.dx-l{display:flex;gap:8px;align-items:center;padding:8px 10px;border-radius:8px;color:inherit;text-decoration:none;font-size:14px}
 .dx-l:hover{background:var(--hover)}.dx-l.on{background:var(--acc-bg);font-weight:600}
-.dx-rel{border-top:1px solid var(--line);margin-top:8px;padding:12px 8px 4px}
+.dx-rel{border-top:1px solid var(--line);margin-top:8px;padding:12px 8px 4px}.dx-sh{border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:6px;display:flex;flex-direction:column;gap:6px}
 .dx-body{padding:22px 28px;min-width:0;line-height:1.6}.dx-body .a table{display:block;overflow-x:auto}.dx-body .a h2{font-size:1.5em;margin:.2em 0 .5em}.dx-body .a h3{font-size:1.15em;margin:1.3em 0 .4em}
 @media(max-width:860px){.dx{grid-template-columns:1fr}.dx-side{position:static}.dx-body{padding:16px}}
 </style><script>
@@ -716,7 +716,7 @@ const dur=s=>s<3600?Math.floor(s/60)+'m':s<86400?Math.floor(s/3600)+'h '+Math.fl
 const when=t=>t?new Date(t).toLocaleString():'—';
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),3000)}
 const copy=t=>navigator.clipboard.writeText(t).then(()=>toast('Copied'),()=>prompt('Copy:',t));
-const IP={book:'<path d="M4 19.5V5a2 2 0 012-2h13v16H6.5A2.5 2.5 0 004 21.5v-2z"/><path d="M8 7h7M8 11h5"/>',bulb:'<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2V17h5v-1.1c0-.8.4-1.5 1-2A6 6 0 0012 3z"/>',shieldok:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>',signin:'<path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4"/><path d="M10 17l5-5-5-5M15 12H3"/>',code2:'<path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/>',layers:'<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5" opacity=".55"/>',play:'<path d="M7 4.5v15l12-7.5z"/>',vol:'<path d="M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/>',ext:'<path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 01-2 2H6a2 2 0 01-2-2V8a2 2 0 012-2h4"/>',clip:'<path d="M21.4 11.1l-9.2 9.2a6 6 0 01-8.5-8.5l9.2-9.2a4 4 0 015.7 5.7l-9.2 9.2a2 2 0 01-2.8-2.8l8.5-8.5"/>',img:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>',dl:'<path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>',
+const IP={link:'<path d="M10 13a5 5 0 007.07 0l3-3a5 5 0 00-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 00-7.07 0l-3 3a5 5 0 007.07 7.07l1.5-1.5"/>',book:'<path d="M4 19.5V5a2 2 0 012-2h13v16H6.5A2.5 2.5 0 004 21.5v-2z"/><path d="M8 7h7M8 11h5"/>',bulb:'<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2V17h5v-1.1c0-.8.4-1.5 1-2A6 6 0 0012 3z"/>',shieldok:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>',signin:'<path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4"/><path d="M10 17l5-5-5-5M15 12H3"/>',code2:'<path d="M16 18l6-6-6-6M8 6l-6 6 6 6"/>',layers:'<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/><path d="M3 17.5l9 5 9-5" opacity=".55"/>',play:'<path d="M7 4.5v15l12-7.5z"/>',vol:'<path d="M11 5L6 9H3v6h3l5 4zM15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13"/>',ext:'<path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 01-2 2H6a2 2 0 01-2-2V8a2 2 0 012-2h4"/>',clip:'<path d="M21.4 11.1l-9.2 9.2a6 6 0 01-8.5-8.5l9.2-9.2a4 4 0 015.7 5.7l-9.2 9.2a2 2 0 01-2.8-2.8l8.5-8.5"/>',img:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>',dl:'<path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>',grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>',
  chat:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
  pulse:'<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
  archive:'<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/>',
@@ -744,7 +744,7 @@ let ME=null,SRV=null,view='overview',timer=null,sessionsCache=[];
 const isAdm=()=>ME&&ME.role==='admin';
 const isMkt=()=>ME&&ME.kind==='marketing';
 const can=p=>isAdm()||!!(ME&&ME.perms&&ME.perms[p]);
-const HUB_ONLY=/^\/api\/(me|users|servers|ssh-servers|push|brand|settings|logins|requests|claude-accounts|team-usage|digest|projects|session-meta|stt|my-notes|prompt-help|docs|release)(\/|$|\?)/;
+const HUB_ONLY=/^\/api\/(me|users|servers|ssh-servers|push|brand|settings|logins|requests|claude-accounts|team-usage|digest|projects|session-meta|stt|my-notes|prompt-help|docs|release|shares)(\/|$|\?)/;
 const withSrv=p=>(SRV&&ME&&SRV!==ME.server&&!HUB_ONLY.test(p))?p+(p.includes('?')?'&':'?')+'server='+encodeURIComponent(SRV):p;
 async function api(p,o={}){const r=await fetch(withSrv(p),{...o,headers:{'Content-Type':'application/json','X-Requested-With':'devhub'}});
   if(r.status===401){location.reload();throw new Error('signed out')}const j=await r.json();if(!r.ok)throw new Error(j.error||r.statusText);return j}
@@ -1900,7 +1900,12 @@ V.docs=async arg=>{
   main.innerHTML=`<div class="page dx"><div class="dx-side card">${list.map(d=>`<a class="dx-l${cur&&d.id===cur.id?' on':''}" href="#docs/${d.id}">${ic('book','sm')}<span>${esc(d.title)}</span></a>`).join('')}
       ${isAdm()?`<div class="dx-rel"><div class="small mute" style="margin-bottom:6px">Source code package</div><div id="dx-rinfo" class="small dim">…</div>
         <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm" id="dx-build">${ic('zap','sm')}Build new zip</button><a class="btn sm pri" id="dx-dl" href="/api/release/download" hidden>${ic('dl','sm')}Download zip</a></div>
-        <div class="small dim" style="margin-top:6px">Admin only. Source files only, no .env, no data; secret-scanned before it is built.</div></div>`:''}</div>
+        <div class="small dim" style="margin-top:6px">Admin only. Source files only, no .env, no data; secret-scanned before it is built.</div>
+        <div class="small mute" style="margin:14px 0 6px">Public link (no sign-in)</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><input id="dx-slabel" placeholder="For whom? (optional)" maxlength="60" style="flex:1;min-width:120px"><select id="dx-sdays"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="30">30 days</option></select></div>
+        <button class="btn sm" id="dx-share" style="margin-top:6px">${ic('link','sm')}Create public link</button>
+        <div id="dx-slist" style="margin-top:8px"></div>
+        <div class="small dim" style="margin-top:4px">Anyone with the link sees the docs and can download the latest zip until it expires. Turn it off any time.</div></div>`:''}</div>
     <div class="dx-body card"><div id="dx-md" class="a">${cur?'Loading…':'No documents.'}</div></div></div>`;
   if(cur){try{const d=await api('/api/docs/'+cur.id);$('#dx-md').innerHTML=md(d.md);
       $('#dx-md').querySelectorAll('a[href]').forEach(a=>{const h=a.getAttribute('href')||'';const m=h.match(/(?:^|\/)(?:docs\/)?0?\d-([a-z-]+)\.md/);if(m){const map={'setup-hub':'setup','add-servers':'servers','admin-guide':'admin','team-guide':'team',operations:'ops',security:'security',architecture:'architecture'};const id=map[m[1]];if(id){a.href='#docs/'+id;a.removeAttribute('target')}}});
@@ -1909,7 +1914,15 @@ V.docs=async arg=>{
       $('#dx-rinfo').innerHTML=l?`<b>${esc(l.name)}</b><br>${(l.size/1048576).toFixed(1)} MB · ${new Date(l.at).toLocaleString()}${l.sha256?`<br><span class="mono" title="SHA-256">${esc(l.sha256.slice(0,16))}…</span>`:''}`:'No zip built yet.';
       $('#dx-dl').hidden=!l}catch(e){$('#dx-rinfo').textContent=e.message}};info();
     $('#dx-build').onclick=async()=>{const b=$('#dx-build');b.disabled=true;b.textContent='Building + scanning…';
-      try{await post('/api/release',{});toast('✓ New zip ready — secret scan clean')}catch(e){toast(e.message)}b.disabled=false;b.innerHTML=`${ic('zap','sm')}Build new zip`;info()}}
+      try{await post('/api/release',{});toast('✓ New zip ready — secret scan clean')}catch(e){toast(e.message)}b.disabled=false;b.innerHTML=`${ic('zap','sm')}Build new zip`;info()};
+    const copy=t=>{navigator.clipboard?.writeText(t).then(()=>toast('✓ Link copied'),()=>prompt('Copy the link',t))};
+    const sl=async()=>{try{const r=await api('/api/shares');const a=(r.shares||[]).filter(x=>x.active);
+      $('#dx-slist').innerHTML=a.map(x=>`<div class="dx-sh"><div><b>${esc(x.label||'Public link')}</b><div class="small dim">until ${new Date(x.expires).toLocaleString([], {day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})} · ${x.views} views · ${x.downloads} downloads</div></div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap"><button class="btn sm" data-cp="${esc(x.url)}">Copy link</button><a class="btn sm" href="${esc(x.url)}" target="_blank" rel="noopener">Open</a><button class="btn sm" data-off="${esc(x.id)}">Turn off</button></div></div>`).join('');
+      $('#dx-slist').querySelectorAll('[data-cp]').forEach(b=>b.onclick=()=>copy(b.dataset.cp));
+      $('#dx-slist').querySelectorAll('[data-off]').forEach(b=>b.onclick=async()=>{if(!confirm('Turn off this public link? It stops working immediately.'))return;try{await post('/api/shares/'+b.dataset.off+'/revoke',{});toast('Link turned off')}catch(e){toast(e.message)}sl()});
+    }catch(e){$('#dx-slist').textContent=e.message}};sl();
+    $('#dx-share').onclick=async()=>{const b=$('#dx-share');b.disabled=true;try{const r=await post('/api/shares',{label:$('#dx-slabel').value,days:+$('#dx-sdays').value});copy(r.share.url);$('#dx-slabel').value='';sl()}catch(e){toast(e.message)}b.disabled=false}}
 };
 V.settings=async()=>{
   const st=await api('/api/settings');const m=st.marketing;

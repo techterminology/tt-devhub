@@ -1458,7 +1458,7 @@ route('GET', /^\/api\/audit$/, async (req, m, url, u) => {
 let servers = {};
 try { servers = JSON.parse(fs.readFileSync(SERVERS_FILE, 'utf8')); } catch {}
 const saveServers = () => fsp.writeFile(SERVERS_FILE, JSON.stringify(servers, null, 2), { mode: 0o600 });
-const HUB_ONLY = /^\/api\/(me|users|servers|ssh-servers|push|brand|settings|logins|requests|claude-accounts|team-usage|digest|projects|session-meta|stt|my-notes|prompt-help|docs|release)(\/|$)/;
+const HUB_ONLY = /^\/api\/(me|users|servers|ssh-servers|push|brand|settings|logins|requests|claude-accounts|team-usage|digest|projects|session-meta|stt|my-notes|prompt-help|docs|release|shares)(\/|$)/;
 const serverNamesFor = u => [SERVER_NAME, ...Object.keys(servers)].filter(n => isAdmin(u) || foldersOn(u, n).length);
 // ---------- relay: the agent dials OUT to the hub (no Tailscale, no open port on the client) ----------
 // Agent long-polls POST /agent/poll; the hub hands it queued API requests; the agent runs each against its own
@@ -2990,6 +2990,14 @@ async function handle(req, res) {
   if (p === '/sw.js') { res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }); return pipeFile(path.join(ROOT, 'public', 'sw.js'), res); }
   const STATIC = { '/vendor/cm-bundle.js': 'application/javascript; charset=utf-8', '/vendor/cm-bundle.css': 'text/css; charset=utf-8', '/icon.svg': 'image/svg+xml', '/favicon.ico': 'image/png', '/favicon-32.png': 'image/png', '/icon-192.png': 'image/png', '/icon-512.png': 'image/png',
     '/apple-touch-icon.png': 'image/png', '/manifest.webmanifest': 'application/manifest+json' };
+  // public share link (admin-created, expiring, revocable): docs + zip without sign-in
+  { const sm = req.method === 'GET' && p.match(/^\/share\/([\w-]{20,64})(\/download)?\/?$/); if (sm) {
+    const x = liveShare(sm[1]); if (!x) { res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex', ...SEC_HEADERS }); return res.end('<!doctype html><meta name="viewport" content="width=device-width"><p style="font:16px system-ui;margin:40px;text-align:center">This link has expired or was turned off.</p>'); }
+    if (!sm[2]) { x.views = (x.views || 0) + 1; saveShares(); audit({ username: 'public' }, 'share-view', { id: x.id, ip: clientIp(req) }); return sharePage(res, x); }
+    const r = latestRelease(); if (!r) return send(res, 404, 'Not found', 'text/plain');
+    x.downloads = (x.downloads || 0) + 1; saveShares(); audit({ username: 'public' }, 'share-download', { id: x.id, file: r.name, ip: clientIp(req) });
+    res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': r.size, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', ...SEC_HEADERS, 'Content-Disposition': `attachment; filename="${r.name}"` });
+    return pipeFile(r.file, res); } }
   // public landing page (SEO) + its share image, robots and sitemap — no sign-in needed
   if (req.method === 'GET' && (p === '/about' || p === '/about/')) { const f = path.join(ROOT, 'public', 'landing.html'); if (fs.existsSync(f)) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=600', ...SEC_HEADERS }); return fs.createReadStream(f).pipe(res); } }
   if (req.method === 'GET' && /^\/landing-img\/[a-z0-9-]+\.webp$/.test(p)) { const f = path.join(ROOT, 'public', p); if (fs.existsSync(f)) { res.writeHead(200, { 'Content-Type': 'image/webp', 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' }); return fs.createReadStream(f).pipe(res); } }
@@ -3432,6 +3440,76 @@ route('POST', /^\/api\/release$/, async (req, m, url, u) => {
     const r = latestRelease(); return { ok: true, log: out.o.trim().slice(-1500), latest: r && { name: r.name, size: r.size, at: r.at, sha256: r.sha256 } };
   } finally { releaseBusy = false; }
 });
+
+// public share links: /share/<token> shows the docs + the latest zip without sign-in. Random 32-char token, expiry, revocable, audited.
+const SHARES_FILE = path.join(ROOT, 'shares.json');
+let shares = []; try { shares = JSON.parse(fs.readFileSync(SHARES_FILE, 'utf8')); } catch {}
+const saveShares = () => fs.writeFileSync(SHARES_FILE, JSON.stringify(shares), { mode: 0o600 });
+const liveShare = t => shares.find(x => x.token === t && !x.revoked && x.expires > Date.now());
+const pubShare = x => ({ id: x.id, url: (process.env.PUBLIC_URL || '').replace(/\/$/, '') + '/share/' + x.token, label: x.label, created: x.created, expires: x.expires, revoked: !!x.revoked, views: x.views || 0, downloads: x.downloads || 0, active: !x.revoked && x.expires > Date.now() });
+route('GET', /^\/api\/shares$/, async (req, m, url, u) => { requireAdmin(u); return { shares: shares.slice().reverse().map(pubShare) }; });
+route('POST', /^\/api\/shares$/, async (req, m, url, u) => {
+  requireAdmin(u); const b = await readBody(req).catch(() => ({}));
+  if (!latestRelease()) throw err(400, 'build a zip first');
+  const days = [1, 3, 7, 30].includes(+b.days) ? +b.days : 7;
+  const x = { id: newSecret(6), token: newSecret(24), label: String(b.label || '').trim().slice(0, 60), created: Date.now(), expires: Date.now() + days * 864e5, by: u.username, views: 0, downloads: 0 };
+  shares.push(x); shares = shares.slice(-100); saveShares(); audit(u, 'share-create', { id: x.id, label: x.label, days });
+  return { share: pubShare(x) };
+});
+route('POST', /^\/api\/shares\/([\w-]+)\/revoke$/, async (req, m, url, u) => {
+  requireAdmin(u); const x = shares.find(s => s.id === m[1]); if (!x) throw err(404, 'not found');
+  x.revoked = Date.now(); saveShares(); audit(u, 'share-revoke', { id: x.id, label: x.label }); return { ok: true };
+});
+const escH = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function mdHtml(md, docIds) {
+  const inl = t => { const cs = []; return escH(t).replace(/`([^`]+)`/g, (a, c) => '\u0000' + (cs.push(c) - 1) + '\u0000').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (a, l, h) => { const d = DOCS.find(x => h.replace(/^\.?\/?/, '').replace(/#.*/, '') === x.file || h.endsWith('/' + x.file.split('/').pop()) || h === x.file.split('/').pop());
+      if (d && docIds.includes(d.id)) return `<a href="#${d.id}">${l}</a>`; return /^https?:/.test(h.replace(/&amp;/g, '&')) ? `<a href="${h}" rel="noopener noreferrer" target="_blank">${l}</a>` : l; }).replace(/\u0000(\d+)\u0000/g, (a, k) => '<code>' + cs[k] + '</code>'); };
+  const L = md.replace(/\r/g, '').split('\n'), out = []; let i = 0;
+  while (i < L.length) {
+    const l = L[i];
+    if (/^\s*```/.test(l)) { const ind = l.match(/^\s*/)[0].length, b = []; i++; while (i < L.length && !/^\s*```/.test(L[i])) b.push(L[i++].slice(Math.min(ind, L[i - 1].match(/^\s*/)[0].length))); i++; out.push(`<pre><code>${escH(b.join('\n'))}</code></pre>`); continue; }
+    let h = l.match(/^(#{1,4})\s+(.*)/); if (h) { out.push(`<h${h[1].length}>${inl(h[2])}</h${h[1].length}>`); i++; continue; }
+    if (/^\s*(---|\*\*\*)\s*$/.test(l)) { out.push('<hr>'); i++; continue; }
+    if (/^\s*\|/.test(l)) { const rows = []; while (i < L.length && /^\s*\|/.test(L[i])) rows.push(L[i++]); const cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      const body = rows.filter((r, k) => !(k === 1 && /^[\s|:-]+$/.test(r))); out.push('<div class="tw"><table>' + body.map((r, k) => '<tr>' + cells(r).map(c => k ? `<td>${inl(c)}</td>` : `<th>${inl(c)}</th>`).join('') + '</tr>').join('') + '</table></div>'); continue; }
+    if (/^>/.test(l)) { const b = []; while (i < L.length && /^>/.test(L[i])) b.push(L[i++].replace(/^>\s?/, '')); out.push(`<blockquote>${b.filter(Boolean).map(inl).join('<br>')}</blockquote>`); continue; }
+    if (/^\s*([-*]|\d+\.)\s+/.test(l)) { const items = []; const ol = /^\s*\d+\./.test(l);
+      while (i < L.length && !/^\s*```/.test(L[i]) && (/^\s*([-*]|\d+\.)\s+/.test(L[i]) || (/^\s{2,}\S/.test(L[i]) && items.length))) {
+        const ln = L[i++], mm = ln.match(/^(\s*)([-*]|\d+\.)\s+(.*)/);
+        if (mm) items.push({ d: mm[1].length >= 2, t: mm[3] }); else items[items.length - 1].t += ' ' + ln.trim(); }
+      let o = ol ? '<ol>' : '<ul>', sub = false;
+      for (const it of items) { if (it.d && !sub) { o += '<ul>'; sub = true; } if (!it.d && sub) { o += '</ul>'; sub = false; } o += `<li>${inl(it.t)}</li>`; }
+      out.push(o + (sub ? '</ul>' : '') + (ol ? '</ol>' : '</ul>')); continue; }
+    if (!l.trim()) { i++; continue; }
+    const b = []; while (i < L.length && L[i].trim() && !/^(#{1,4}\s|\s*```|\s*\||>|\s*([-*]|\d+\.)\s)/.test(L[i])) b.push(L[i++]); out.push(`<p>${inl(b.join(' '))}</p>`);
+  }
+  return out.join('\n');
+}
+async function sharePage(res, x) {
+  const r = latestRelease(), docs = DOCS.filter(d => fs.existsSync(path.join(ROOT, d.file))), ids = docs.map(d => d.id);
+  const order = ['overview', 'setup', 'servers', 'admin', 'team', 'ops', 'security', 'architecture'], list = order.map(id => docs.find(d => d.id === id)).filter(Boolean);
+  const secs = await Promise.all(list.map(async d => `<section id="${d.id}">${mdHtml(await fsp.readFile(path.join(ROOT, d.file), 'utf8'), ids)}</section>`));
+  const fmtD = t => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>TT DevHub · documentation &amp; source</title><link rel="icon" href="/favicon-32.png">
+<style>*{box-sizing:border-box}body{margin:0;font:15px/1.65 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#2b2622;background:#faf8f5}a{color:#c2552d}
+.top{background:#fff;border-bottom:1px solid #ece6df;padding:14px 22px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:2}.top img{width:30px;height:30px;border-radius:8px}.top b{font-size:17px}.top span{color:#8a8178;font-size:13px}
+.wrap{max-width:1180px;margin:0 auto;padding:22px;display:grid;grid-template-columns:260px minmax(0,1fr);gap:22px;align-items:start}
+.side{position:sticky;top:76px;display:flex;flex-direction:column;gap:14px}.card{background:#fff;border:1px solid #ece6df;border-radius:14px;padding:16px}
+.dl{display:flex;align-items:center;justify-content:center;gap:8px;background:#c2552d;color:#fff;text-decoration:none;font-weight:600;border-radius:10px;padding:11px 14px;margin:10px 0 8px}.dl:hover{background:#a8461f}
+.meta{font-size:12.5px;color:#8a8178;word-break:break-all}.toc a{display:block;padding:6px 10px;border-radius:8px;text-decoration:none;color:#2b2622}.toc a:hover{background:#f6eee8}
+main{min-width:0}main section{overflow-wrap:anywhere;background:#fff;border:1px solid #ece6df;border-radius:14px;padding:8px 30px 22px;margin-bottom:22px;scroll-margin-top:80px}
+h1{font-size:26px;margin:22px 0 10px}h2{font-size:19px;margin:26px 0 8px}h3{font-size:16px;margin:20px 0 6px}
+code{background:#f4efe9;border:1px solid #ebe3da;border-radius:5px;padding:1px 5px;font:13px ui-monospace,SFMono-Regular,Menlo,monospace;color:#a8461f}
+pre{background:#f7f4f0;border:1px solid #ece6df;border-radius:10px;padding:12px 14px;overflow:auto}pre code{background:none;border:0;padding:0;color:#2b2622}
+.tw{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0}th,td{border:1px solid #ece6df;padding:7px 10px;text-align:left;vertical-align:top}th{background:#f7f4f0}
+blockquote{margin:10px 0;padding:8px 14px;border-left:3px solid #e3b9a5;background:#fbf6f2;border-radius:0 8px 8px 0}hr{border:0;border-top:1px solid #ece6df}
+@media(max-width:860px){.wrap{grid-template-columns:minmax(0,1fr);padding:14px}.side{position:static}main section{padding:4px 18px 16px}}</style></head><body>
+<div class="top"><img src="/icon-192.png" alt=""><div><b>TT DevHub</b><br><span>Documentation &amp; source package${x.label ? ' · ' + escH(x.label) : ''}</span></div></div>
+<div class="wrap"><aside class="side"><div class="card"><b>Source code (zip)</b>${r ? `<a class="dl" href="/share/${x.token}/download">⬇ Download zip</a><div class="meta">${escH(r.name)} · ${(r.size / 1048576).toFixed(1)} MB<br>sha256 ${escH((r.sha256 || '').slice(0, 16))}…<br>Link valid until ${fmtD(x.expires)} IST</div>` : '<p class="meta">No package available.</p>'}</div>
+<nav class="card toc">${list.map(d => `<a href="#${d.id}">${escH(d.title)}</a>`).join('')}</nav></aside><main>${secs.join('\n')}</main></div></body></html>`;
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', ...SEC_HEADERS }); res.end(html);
+}
 
 // ================= speech-to-text on the hub (for phones / home-screen apps where the browser has no speech recognition) =================
 const STT_PY = path.join(ROOT, 'stt', 'venv', 'bin', 'python3'), STT_WORKER = path.join(ROOT, 'stt', 'worker.py');
