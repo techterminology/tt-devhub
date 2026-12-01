@@ -1,0 +1,30 @@
+# TT DevHub — ALLOW-LIST .gitignore.
+# Everything is ignored by default; only source files listed below can ever be committed.
+# This keeps .env, keys, user lists, chat jobs, audit logs, uploads and backups out of git for good.
+# To add a new source file: add a "!path" line here on purpose (and run tools/secret-scan.sh).
+/*
+!/.gitignore
+!/.env.example
+!/README.md
+!/server.js
+!/devhub
+!/install-agent.sh
+!/restart-when-idle.sh
+!/package.json
+!/package-lock.json
+!/public/
+!/brand/
+!/docs/
+!/tools/
+!/stt/
+# inside stt/ only the worker + requirements (never the venv or scratch test scripts)
+/stt/*
+!/stt/worker.py
+!/stt/requirements.txt
+# never, anywhere
+.env
+.env.*
+!/.env.example
+*.pem
+*.key
+node_modules/

@@ -1,0 +1,433 @@
+// TT DevHub — advanced dashboard (Overview). Loaded by index.html; uses its helpers: api, esc, fmtN, fmtB, ago, dur, go, isAdm, ME, SRV, toast.
+(function () {
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const el = (tag, attrs = {}, kids = []) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'text') n.textContent = v; else if (k === 'class') n.className = v; else n.setAttribute(k, v); } for (const c of [].concat(kids)) if (c != null) n.append(c); return n; };
+  const sv = (tag, attrs = {}) => { const n = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+  const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+  const shortDate = k => new Date(k + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const nice = max => { if (max <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(max))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= max) return m * p; return 10 * p; };
+
+  // ---------- tooltip (values lead, labels follow; textContent only) ----------
+  let tip;
+  function showTip(evt, title, rows) {
+    if (!tip) { tip = el('div', { class: 'vz-tip', role: 'tooltip' }); document.body.append(tip); }
+    tip.replaceChildren(el('div', { class: 'vz-tip-h', text: title }), ...rows.map(r => el('div', { class: 'vz-tip-r' }, [
+      r.color ? el('span', { class: 'vz-key', style: `background:${r.color}` }) : null, el('b', { text: r.value }), el('span', { text: ' ' + (r.label || '') })])));
+    tip.style.display = 'block';
+    const x = evt.clientX ?? (evt.target.getBoundingClientRect().left + 10), y = evt.clientY ?? evt.target.getBoundingClientRect().top;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.min(window.innerWidth - w - 8, x + 14) + 'px';
+    tip.style.top = Math.max(8, y - h - 12) + 'px';
+  }
+  const hideTip = () => { if (tip) tip.style.display = 'none'; };
+  const hover = (node, fn) => { node.setAttribute('tabindex', '0'); node.addEventListener('pointermove', e => fn(e)); node.addEventListener('focus', e => fn(e)); node.addEventListener('pointerleave', hideTip); node.addEventListener('blur', hideTip); };
+
+  // ---------- sparkline ----------
+  function spark(values) {
+    const W = 120, H = 32, n = values.length, max = Math.max(1, ...values);
+    const s = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'vz-spark', 'aria-hidden': 'true' });
+    const pts = values.map((v, i) => [n === 1 ? W / 2 : (i / (n - 1)) * (W - 6) + 3, H - 4 - (v / max) * (H - 8)]);
+    s.append(sv('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none', stroke: css('--vz-muted'), 'stroke-width': 1.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    const last = pts[pts.length - 1]; if (last) s.append(sv('circle', { cx: last[0], cy: last[1], r: 3, fill: css('--vz-1'), stroke: css('--vz-surface'), 'stroke-width': 2 }));
+    return s;
+  }
+  function tile(label, value, cur, prev, trend, sub) {
+    const t = el('div', { class: 'card vz-tile' });
+    t.append(el('div', { class: 'vz-tile-l', text: label }), el('div', { class: 'vz-tile-v', text: value }));
+    const row = el('div', { class: 'vz-tile-row' });
+    if (prev != null) {
+      const d = prev ? Math.round(((cur - prev) / prev) * 100) : null;
+      row.append(el('span', { class: 'vz-delta', title: `previous period: ${fmtN(prev)}`, text: d == null ? (cur ? 'new this period' : 'no activity') : `${d >= 0 ? '▲' : '▼'} ${Math.abs(d)}% vs prev. ${days} d` }));
+    } else if (sub) row.append(el('span', { class: 'vz-delta', text: sub }));
+    if (trend) row.append(spark(trend));
+    t.append(row);
+    return t;
+  }
+
+  // ---------- stacked columns (one axis) ----------
+  function columns(series, keys, colors, { height = 220, fmt = fmtN, labelOf, width = 760 } = {}) {
+    const W = width, H = height, L = 46, R = 8, T = 10, B = 26, n = series.length;
+    const totals = series.map(d => keys.reduce((a, k) => a + (d.v[k] || 0), 0));
+    const top = nice(Math.max(...totals, 0)), pw = (W - L - R) / n, bw = Math.max(2, Math.min(28, pw - 2));
+    const s = sv('svg', { viewBox: `0 0 ${W} ${H}`, class: 'vz-chart', role: 'img' });
+    for (let i = 0; i <= 4; i++) {
+      const y = T + (H - T - B) * (1 - i / 4), v = (top * i) / 4;
+      s.append(sv('line', { x1: L, x2: W - R, y1: y, y2: y, stroke: i ? css('--vz-grid') : css('--vz-axis'), 'stroke-width': 1 }));
+      const tx = sv('text', { x: L - 6, y: y + 4, 'text-anchor': 'end', class: 'vz-tick' }); tx.textContent = fmt(v); s.append(tx);
+    }
+    const every = Math.ceil(n / Math.max(3, Math.floor(W / 95)));
+    series.forEach((d, i) => {
+      const x = L + i * pw + (pw - bw) / 2; let y = H - B;
+      const g = sv('g', { class: 'vz-col' });
+      g.append(sv('rect', { x: L + i * pw, y: T, width: pw, height: H - T - B, fill: 'transparent' })); // hit area: the whole column slot
+      keys.forEach((k, ki) => {
+        const v = d.v[k] || 0; if (!v) return;
+        const h = ((H - T - B) * v) / top, isTop = keys.slice(ki + 1).every(k2 => !(d.v[k2] || 0));
+        const segH = Math.max(1, h - (isTop ? 0 : 2)); // 2px surface gap between stacked segments
+        y -= h;
+        g.append(isTop ? sv('path', { d: roundTop(x, y, bw, segH, Math.min(4, bw / 2, segH)), fill: colors[ki] }) : sv('rect', { x, y: y + 2, width: bw, height: segH, fill: colors[ki] }));
+      });
+      if (i % every === 0 || (i === n - 1 && (n - 1) % every >= every / 2)) { const lastLbl = i === n - 1 && i > 0; const tx = sv('text', { x: lastLbl ? W - R : L + i * pw + pw / 2, y: H - 8, 'text-anchor': lastLbl ? 'end' : 'middle', class: 'vz-tick' }); tx.textContent = labelOf ? labelOf(d) : shortDate(d.date); s.append(tx); }
+      hover(g, e => showTip(e, shortDate(d.date), [{ value: fmt(totals[i]), label: 'total' }, ...keys.map((k, ki) => ({ value: fmt(d.v[k] || 0), label: k, color: colors[ki] })).filter((r, ki) => d.v[keys[ki]])]));
+      s.append(g);
+    });
+    return s;
+  }
+  function roundTop(x, y, w, h, r) { return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; }
+
+  // ---------- ranked horizontal bars ----------
+  function hbars(items, { color, colorOf, fmt = fmtN, max = 8 } = {}) {
+    const wrap = el('div', { class: 'vz-hbars' });
+    const list = items.slice(0, max), top = Math.max(1, ...list.map(i => i.v));
+    const total = items.reduce((a, i) => a + i.v, 0);
+    for (const it of list) {
+      const row = el('div', { class: 'vz-hrow' });
+      const bar = el('div', { class: 'vz-hbar', style: `width:${Math.max(1.5, (it.v / top) * 100)}%;background:${colorOf ? colorOf(it.name) : color}` });
+      row.append(el('div', { class: 'vz-hname', text: it.name }), el('div', { class: 'vz-htrack' }, bar), el('div', { class: 'vz-hval', text: `${fmt(it.v)} · ${pct(it.v, total)}%` }));
+      hover(row, e => showTip(e, it.name, [{ value: fmt(it.v), label: `(${pct(it.v, total)}% of total)` }]));
+      wrap.append(row);
+    }
+    if (items.length > max) { const rest = items.slice(max).reduce((a, i) => a + i.v, 0); wrap.append(el('div', { class: 'small mute', text: `+ ${items.length - max} more (${fmt(rest)})` })); }
+    return wrap;
+  }
+
+  // ---------- heatmap weekday × hour (sequential, one hue) ----------
+  function heatmap(heat) {
+    const ramp = ['--vz-seq1', '--vz-seq2', '--vz-seq3', '--vz-seq4', '--vz-seq5'].map(css);
+    const max = Math.max(1, ...heat.flat());
+    const bin = v => (v ? Math.min(4, Math.floor((v / max) * 5 - 1e-9)) : -1);
+    const W = 760, L = 38, T = 4, cw = (W - L - 4) / 24, ch = 20, H = T + 7 * (ch + 3) + 20;
+    const s = sv('svg', { viewBox: `0 0 ${W} ${H}`, class: 'vz-chart', role: 'img' });
+    const order = [1, 2, 3, 4, 5, 6, 0];
+    order.forEach((wd, r) => {
+      const ty = sv('text', { x: L - 6, y: T + r * (ch + 3) + ch / 2 + 4, 'text-anchor': 'end', class: 'vz-tick' }); ty.textContent = WD[wd]; s.append(ty);
+      heat[wd].forEach((v, h) => {
+        const b = bin(v);
+        const c = sv('rect', { x: L + h * cw + 1, y: T + r * (ch + 3), width: cw - 2, height: ch, rx: 3, fill: b < 0 ? css('--vz-empty') : ramp[b], class: 'vz-cell' });
+        hover(c, e => showTip(e, `${WD[wd]} ${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00`, [{ value: String(v), label: v === 1 ? 'prompt' : 'prompts' }]));
+        s.append(c);
+      });
+    });
+    for (let h = 0; h < 24; h += 3) { const t = sv('text', { x: L + h * cw + cw / 2, y: H - 4, 'text-anchor': 'middle', class: 'vz-tick' }); t.textContent = String(h).padStart(2, '0') + 'h'; s.append(t); }
+    const legend = el('div', { class: 'vz-legend' }, [el('span', { class: 'small mute', text: 'Fewer' }), ...ramp.map(c => el('span', { class: 'vz-swatch', style: `background:${c}` })), el('span', { class: 'small mute', text: `More (max ${max} prompts / hour)` })]);
+    return el('div', {}, [s, legend]);
+  }
+
+  // ---------- meter (fill carries severity) ----------
+  function meter(label, frac, text) {
+    const sev = frac >= 0.9 ? 'crit' : frac >= 0.75 ? 'warn' : 'ok';
+    return el('div', { class: 'vz-meter' }, [
+      el('div', { class: 'vz-meter-h' }, [el('span', { text: label }), el('b', { text })]),
+      el('div', { class: 'vz-meter-t ' + sev }, el('div', { class: 'vz-meter-f ' + sev, style: `width:${Math.min(100, Math.max(1, frac * 100))}%` })),
+      sev !== 'ok' ? el('div', { class: 'small', text: sev === 'crit' ? '✕ Critical' : '▲ High' }) : null]);
+  }
+
+  const STATUS = { critical: ['✕', 'Critical'], serious: ['▲', 'Serious'], warning: ['!', 'Warning'], info: ['i', 'Note'] };
+  const card = (title, sub, body, extra) => { const c = el('section', { class: 'card vz-card' + (extra ? ' ' + extra : '') }); c.append(el('div', { class: 'vz-card-h' }, [el('h3', { text: title }), sub ? el('span', { class: 'small mute', text: sub }) : null])); c.append(...[].concat(body)); return c; };
+
+
+  // ================= Daily summary (everyone) + Team usage (admin) =================
+  const istDayC = t => new Date(+t + 5.5 * 3600e3).toISOString().slice(0, 10);
+  const dayLabel = (k, today) => k === today ? 'Today' : k === istDayC(Date.parse(today + 'T12:00:00+05:30') - 864e5) ? 'Yesterday' : new Date(k + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+  let dgUser = null, dgDay = null;
+  function copyBtn(text) { const b = el('button', { class: 'btn ghost dg-copy', title: 'Copy this prompt', text: 'Copy' }); b.onclick = () => navigator.clipboard.writeText(text).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1200); }); return b; }
+  async function digestCard(members) {
+    const c = el('section', { class: 'card vz-card dg' });
+    const body = el('div', { class: 'dg-body' });
+    const today = istDayC(Date.now()); dgDay ||= today; dgUser ||= ME.username;
+    const days = [0, 1, 2, 3, 4, 5, 6].map(i => istDayC(Date.now() - i * 864e5));
+    const daySel = el('select', { class: 'sel', title: 'Day' }); for (const k of days) { const o = el('option', { value: k, text: dayLabel(k, today) }); if (k === dgDay) o.selected = true; daySel.append(o); }
+    const ctrls = el('div', { class: 'dg-ctrl' }, [daySel]);
+    let userSel = null;
+    if (isAdm() && members) { userSel = el('select', { class: 'sel', title: 'Team member' }); for (const m of members) { const o = el('option', { value: m.username, text: m.username + (m.series[m.series.length - 1] ? ` · ${m.series[m.series.length - 1]} today` : '') }); if (m.username === dgUser) o.selected = true; userSel.append(o); } ctrls.prepend(userSel); }
+    const gen = el('button', { class: 'btn pri' }); ctrls.append(gen);
+    c.append(el('div', { class: 'vz-card-h' }, [el('div', {}, [el('h3', { text: '✨ Daily summary' }), el('div', { class: 'small mute', text: 'What Claude did, the highlights, and how to write even better prompts' })]), ctrls]), body);
+    const load = async () => {
+      body.replaceChildren(el('div', { class: 'small mute', text: 'Loading…' }));
+      let r; try { r = await api(`/api/digest?user=${encodeURIComponent(dgUser)}&date=${dgDay}`); } catch (e) { body.replaceChildren(el('div', { class: 'small mute', text: e.message })); return; }
+      const d = r.digest, who = dgUser === ME.username ? 'You' : dgUser;
+      gen.textContent = d && !d.empty ? '↻ Rewrite' : '✨ Write summary'; gen.disabled = !r.runs.length || r.generating;
+      if (r.generating) gen.textContent = 'Writing…';
+      const out = [];
+      if (!r.runs.length) out.push(el('div', { class: 'dg-empty' }, [el('b', { text: `${who} gave Claude no tasks ${dayLabel(dgDay, r.today).toLowerCase() === 'today' ? 'today' : 'on ' + dayLabel(dgDay, r.today)} yet.` }), el('div', { class: 'small mute', text: 'Runs started from the portal (any server) show up here, and a summary is written automatically every evening at 8:30 PM.' })]));
+      else if (!d || d.empty) out.push(el('div', { class: 'dg-empty' }, [el('b', { text: `${r.runs.length} task${r.runs.length > 1 ? 's' : ''} so far — no summary yet.` }), el('div', { class: 'small mute', text: 'Press “Write summary” (takes ~20-40 s), or wait for the automatic one at 8:30 PM.' })]));
+      else {
+        const s = d.stats || {};
+        out.push(el('div', { class: 'dg-head' }, [el('div', { class: 'dg-hl', text: d.headline }),
+          el('div', { class: 'dg-chips' }, [el('span', { class: 'pill', text: `${s.runs} runs` }), s.failed ? el('span', { class: 'pill err', text: `${s.failed} failed` }) : null, s.cost ? el('span', { class: 'pill', text: '$' + s.cost }) : null,
+            ...(s.servers || []).map(x => el('span', { class: 'pill', text: '🖥 ' + x })), el('span', { class: 'pill dg-score ' + (d.promptScore >= 8 ? 'ok' : d.promptScore >= 5 ? 'mid' : 'low'), title: 'How clear and specific the prompts were', text: `Prompt score ${d.promptScore}/10` })])]));
+        const cols = el('div', { class: 'dg-cols' });
+        cols.append(el('div', {}, [el('div', { class: 'dg-t', text: '✅ Highlights' }), el('ul', { class: 'dg-ul' }, d.highlights.map(h => el('li', { text: h }))),
+          d.issues && d.issues.length ? el('div', {}, [el('div', { class: 'dg-t', text: '⚠️ Needs follow-up' }), el('ul', { class: 'dg-ul warn' }, d.issues.map(h => el('li', { text: h })))]) : null]));
+        const sg = el('div', {}, [el('div', { class: 'dg-t', text: '💡 Write better prompts' })]);
+        for (const x of d.suggestions || []) sg.append(el('div', { class: 'dg-sg' }, [el('div', { class: 'dg-tip', text: x.tip }),
+          el('div', { class: 'dg-ba' }, [el('div', { class: 'dg-b' }, [el('span', { class: 'dg-lab', text: 'You wrote' }), el('div', { text: x.before })]),
+            el('div', { class: 'dg-a' }, [el('div', { class: 'dg-lab2' }, [el('span', { class: 'dg-lab', text: 'Better' }), copyBtn(x.after)]), el('div', { text: x.after })])])]));
+        cols.append(sg); out.push(cols);
+        out.push(el('div', { class: 'small mute', style: 'margin-top:6px', text: `Written ${ago(d.at)}` }));
+      }
+      if (r.runs.length) {
+        const det = el('details', { class: 'vz-table dg-runs' }, [el('summary', { class: 'small', text: `All ${r.runs.length} tasks` })]);
+        const t = el('table', { class: 'vz-t' }); const tb = el('tbody');
+        for (const j of r.runs.slice().reverse()) tb.append(el('tr', {}, [el('td', { class: 'small mute nowrap', text: new Date(j.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }) }),
+          el('td', {}, [el('div', { text: j.prompt }), el('div', { class: 'mono small mute', text: `${j.server} · ${j.cwd}` })]), el('td', {}, el('span', { class: 'pill ' + (j.status === 'failed' ? 'err' : j.status === 'running' ? 'busy' : 'live'), text: j.status }))]));
+        t.append(tb); det.append(t); out.push(det);
+      }
+      body.replaceChildren(...out);
+    };
+    gen.onclick = async () => { gen.disabled = true; gen.textContent = 'Writing… (~30 s)'; try { await post('/api/digest', { user: dgUser, date: dgDay }); } catch (e) { toast(e.message); } load(); };
+    daySel.onchange = () => { dgDay = daySel.value; load(); };
+    if (userSel) userSel.onchange = () => { dgUser = userSel.value; load(); };
+    load();
+    return c;
+  }
+  function miniBars(values) {
+    const W = 140, H = 28, n = values.length, max = Math.max(1, ...values), bw = W / n;
+    const s = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'vz-spark', 'aria-hidden': 'true' });
+    values.forEach((v, i) => s.append(sv('rect', { x: i * bw + 0.5, y: v ? H - Math.max(2, (v / max) * H) : H - 1, width: Math.max(1, bw - 1), height: v ? Math.max(2, (v / max) * H) : 1, rx: 1, fill: v ? css('--vz-1') : css('--vz-empty') })));
+    return s;
+  }
+  function teamCard(tu) {
+    const t = el('table', { class: 'vz-t team-t' });
+    t.append(el('thead', {}, el('tr', {}, ['Member', 'Prompts', 'Active days', `Last ${tu.days.length} days`, 'Servers', 'Main folders', 'Last active', ''].map((h, i) => el('th', { class: i === 1 || i === 2 ? 'num' : '', text: h })))));
+    const tb = el('tbody');
+    const top = Math.max(1, ...tu.members.map(m => m.prompts));
+    for (const m of tu.members) {
+      const todayN = m.series[m.series.length - 1];
+      const btn = el('button', { class: 'btn ghost', title: 'Open this person’s daily summary', text: '✨ Summary' });
+      btn.onclick = e => { e.stopPropagation(); dgUser = m.username; dgDay = tu.today; const dc = document.querySelector('.dg'); if (dc) { const s = dc.querySelector('.dg-ctrl select'); if (s && s.options.length && [...s.options].some(o => o.value === m.username)) { s.value = m.username; s.dispatchEvent(new Event('change')); } dc.scrollIntoView({ behavior: 'smooth', block: 'start' }); } };
+      const tr = el('tr', {}, [
+        el('td', {}, [el('div', { class: 'tm-n' }, [el('span', { class: 'tm-av', text: m.username.slice(0, 1).toUpperCase() }), el('div', {}, [el('b', { text: m.username }), el('div', { class: 'small mute', text: m.kind + (m.disabled ? ' · disabled' : '') + (todayN ? ` · ${todayN} today` : '') })])])]),
+        el('td', { class: 'num' }, [el('b', { text: fmtN(m.prompts) }), el('div', { class: 'vz-thin', style: 'margin-top:4px' }, el('div', { style: `width:${Math.max(2, (m.prompts / top) * 100)}%` }))]),
+        el('td', { class: 'num', text: `${m.activeDays}/${tu.days.length}` }),
+        el('td', {}, miniBars(m.series)),
+        el('td', { class: 'small' }, m.servers.length ? m.servers.slice(0, 3).map(s => el('span', { class: 'pill', style: 'margin:0 4px 3px 0', text: `${s.name} ${s.n}` })) : el('span', { class: 'mute', text: '—' })),
+        el('td', { class: 'mono small mute' }, m.folders.length ? m.folders.map(f => el('div', { text: f.folder })) : '—'),
+        el('td', { class: 'small nowrap', text: m.last ? ago(m.last) : 'never' }),
+        el('td', {}, btn)]);
+      tr.classList.add('click'); tr.onclick = () => go('audit', m.username);
+      tb.append(tr);
+    }
+    t.append(tb);
+    // prompts per day, stacked by member (top 4 + other)
+    const topM = tu.members.filter(m => m.prompts).slice(0, 4).map(m => m.username);
+    const slot = ['--vz-1', '--vz-2', '--vz-3', '--vz-4'].map(css), keys = [...topM, ...(tu.members.filter(m => m.prompts).length > 4 ? ['Other'] : [])];
+    const colors = keys.map((k, i) => (k === 'Other' ? css('--vz-other') : slot[i]));
+    const series = tu.days.map((date, i) => { const v = {}; for (const m of tu.members) { if (!m.series[i]) continue; const k = topM.includes(m.username) ? m.username : 'Other'; v[k] = (v[k] || 0) + m.series[i]; } return { date, v }; });
+    const legend = el('div', { class: 'vz-legend' }, keys.map((k, i) => el('span', { class: 'vz-li' }, [el('span', { class: 'vz-swatch', style: `background:${colors[i]}` }), el('span', { text: k })])));
+    return el('div', { class: 'vz-grid2 wide' }, [
+      card('Team usage', `${tu.totals.prompts} prompts · ${tu.totals.activeToday}/${tu.totals.members} active today · all servers · click a row for activity`, el('div', { class: 'vz-scroll' }, t)),
+      card('Prompts per day', 'by team member (India time)', keys.length ? [legend, columns(series, keys, colors, { height: 250, width: 440, fmt: v => String(Math.round(v)) })] : el('div', { class: 'empty', text: 'No prompts in this period.' }))]);
+  }
+  const st = document.createElement('style');
+  st.textContent = `.dg{border-color:rgba(var(--acc-rgb),.35);background:linear-gradient(180deg,rgba(var(--acc-rgb),.05),var(--card) 140px)}
+.dg .vz-card-h{align-items:flex-start;flex-wrap:wrap}.dg-ctrl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.dg-empty{padding:14px 2px;display:flex;flex-direction:column;gap:4px}.dg-head{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.dg-hl{font-size:16.5px;font-weight:600;letter-spacing:-.01em;line-height:1.4}.dg-chips{display:flex;gap:6px;flex-wrap:wrap}
+.dg-score.ok{background:var(--ok-bg);color:var(--ok-ink)}.dg-score.mid{background:var(--warn-bg);color:var(--warn-ink)}.dg-score.low{background:var(--bad-bg);color:var(--bad-ink)}
+.dg-cols{display:grid;grid-template-columns:1fr 1.25fr;gap:22px}@media(max-width:1000px){.dg-cols{grid-template-columns:1fr}}
+.dg-t{font-weight:650;font-size:13px;margin:4px 0 8px;color:var(--ink)}.dg-ul{margin:0 0 12px;padding-left:18px;line-height:1.6}.dg-ul li{margin:3px 0}.dg-ul.warn li::marker{color:var(--warn)}
+.dg-sg{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;background:var(--card)}.dg-tip{font-size:13.5px;margin-bottom:8px}
+.dg-ba{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12.5px}@media(max-width:700px){.dg-ba{grid-template-columns:1fr}}
+.dg-b,.dg-a{border-radius:9px;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere}.dg-b{background:var(--del);color:var(--del-ink)}.dg-a{background:var(--add);color:var(--add-ink)}
+.dg-lab{display:block;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;opacity:.75;margin-bottom:3px}.dg-lab2{display:flex;justify-content:space-between;align-items:center}
+.dg-copy{padding:1px 8px!important;min-height:0!important;font-size:11px!important}.dg-runs{margin-top:10px}
+.tm-n{display:flex;gap:10px;align-items:center}.tm-av{width:30px;height:30px;border-radius:50%;background:var(--acc-bg);color:var(--acc2);display:grid;place-items:center;font-weight:700;flex:none}
+.team-t td{vertical-align:middle}.team-t td.mono div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:230px}.team-t td:first-child,.team-t td:first-child .small{white-space:nowrap}.vz-sec{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:14px 2px -4px;display:flex;align-items:center;gap:10px}.vz-sec::after{content:"";flex:1;height:1px;background:var(--line)}
+.vz-quick{display:flex;gap:8px;flex-wrap:wrap}
+.mw{display:flex;flex-direction:column;gap:14px}.mw-hero{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;background:linear-gradient(120deg,rgba(var(--acc-rgb),.10),transparent 70%),var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px}
+.mw-hero h2{margin:0 0 4px;font-size:22px;letter-spacing:-.02em}.mw-qa{display:flex;gap:8px;flex-wrap:wrap}
+.mw-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:1000px){.mw-grid{grid-template-columns:1fr}}
+.mw-c{display:flex;flex-direction:column;gap:4px;min-width:0}.mw-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px}.mw-h h3{margin:0;font-size:15px}
+.mw-row{display:flex;gap:10px;align-items:center;padding:9px 8px;border-radius:10px;cursor:pointer}.mw-row:hover{background:var(--hover)}
+.mw-t{flex:1;min-width:0;display:flex;flex-direction:column}.mw-t b{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mw-t span{font-size:12.5px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mw-t i{font-style:normal;font-weight:600}
+.mw-key{font:800 10.5px ui-monospace,Menlo,monospace;color:#fff;border-radius:7px;padding:5px 6px;min-width:38px;text-align:center;flex:none}
+.mw-n{width:24px;height:24px;border-radius:50%;background:var(--acc-bg);color:var(--acc2);display:grid;place-items:center;font-weight:800;font-size:12px;flex:none}
+.mw-empty{color:var(--mute);font-size:13.5px;padding:10px;background:var(--card2);border-radius:10px}
+.mw-projs{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}.mw-p{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-left:4px solid var(--pc);border-radius:11px;padding:9px 10px;cursor:pointer}.mw-p:hover{background:var(--hover)}
+.mw-todo-add{display:flex;gap:6px;margin-bottom:6px}.mw-todo-add input[type=text]{flex:1;min-width:0}.mw-todo-add input[type=date]{width:140px}
+.mw-td{display:flex;gap:8px;align-items:center;padding:5px 2px;border-bottom:1px solid var(--line);font-size:14px}.mw-td span{flex:1}.mw-td em{font-style:normal;font-size:11.5px;color:var(--dim);background:var(--card2);border-radius:6px;padding:1px 7px}
+.mw-td.late em{color:#fff;background:var(--bad)}.mw-td.done span{text-decoration:line-through;color:var(--dim)}.mw-td .iconbtn{width:26px;height:26px;opacity:.5}.mw-td:hover .iconbtn{opacity:1}
+#mw-notes{width:100%;min-height:120px;margin-top:8px;resize:vertical;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--card2);font:13.5px/1.5 inherit}`;
+  document.head.append(st);
+  window.__dash = { digestCard, teamCard };
+
+  // ================= My workspace (team members): where to continue, what is next, own projects, notes & plan =================
+  async function myWorkspace() {
+    const wrap = el('div', { class: 'mw' }); const SST = { todo: ['Todo', '#8e8b82'], progress: ['In progress', '#2f6fde'], review: ['In review', '#b7791f'], done: ['Done', '#1f9d6b'] };
+    let sess = [], meta = {}, reqs = [], notes = { notes: '', todos: [] };
+    try { [sess, meta, reqs, notes] = await Promise.all([api('/api/sessions').catch(() => []), api('/api/session-meta?on=' + encodeURIComponent(SRV)).catch(() => ({})), api('/api/requests').then(r => r.items || []).catch(() => []), api('/api/my-notes').catch(() => ({ notes: '', todos: [] })), loadProjects()]); } catch {}
+    SMETA[SRV] = meta; const P = projOn(SRV), today = new Date().toISOString().slice(0, 10), h = new Date().getHours();
+    const st = s => SST[(meta[s.id] || {}).status], pOf = s => P.filter(p => underF(s.cwd, p.folder)).sort((a, b) => b.folder.length - a.folder.length)[0];
+    const recent = sess.filter(s => (meta[s.id] || {}).status !== 'done').slice(0, 4);
+    const next = [...sess.filter(s => ['todo', 'progress', 'review'].includes((meta[s.id] || {}).status)).slice(0, 6).map(s => ({ k: 's', s, t: s.title, sub: SST[meta[s.id].status][0], c: SST[meta[s.id].status][1] })),
+      ...reqs.filter(r => r.by === ME.username && !['done', 'wontdo'].includes(r.status)).slice(0, 4).map(r => ({ k: 'r', r, t: r.title, sub: 'Request · ' + String(r.status).replace('needinfo', 'needs your answer'), c: r.status === 'needinfo' ? '#b7791f' : '#8e8b82' })),
+      ...(notes.todos || []).filter(t => !t.done && t.due && t.due <= today).map(t => ({ k: 't', t: t.text, sub: t.due < today ? 'overdue · ' + t.due : 'due today', c: t.due < today ? '#c2413a' : '#2f6fde' }))];
+    const card = (title, sub, body, cls = '') => `<section class="card mw-c ${cls}"><div class="mw-h"><h3>${title}</h3>${sub ? `<span class="small mute">${sub}</span>` : ''}</div>${body}</section>`;
+    wrap.innerHTML = `<div class="mw-hero"><div><h2>${h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'}, ${esc(ME.username)} 👋</h2><div class="mute">${next.length ? `You have <b>${next.length}</b> thing${next.length > 1 ? 's' : ''} lined up — start with the first one below.` : 'Nothing pending — a good time to start something new.'}</div></div>
+      <div class="mw-qa"><button class="btn pri" data-go="new">${ic('plus', 'sm')}New session</button>${recent[0] ? `<button class="btn" data-open="${recent[0].id}">${ic('chat', 'sm')}Continue last</button>` : ''}<button class="btn" data-go="req">${ic('bulb', 'sm')}Ask for something</button></div></div>
+      <div class="mw-grid">
+      ${card('▶ Continue where you left off', 'your latest sessions', recent.length ? recent.map(s => { const p = pOf(s), x = st(s); return `<div class="mw-row" data-open="${s.id}">${p ? `<span class="mw-key" style="background:${esc(p.color)}">${esc(p.key)}</span>` : '<span class="mw-key" style="background:var(--line2)">—</span>'}<div class="mw-t"><b>${esc(s.title)}</b><span>${x ? `<i style="color:${x[1]}">● ${x[0]}</i> · ` : ''}${esc(String(s.lastReply || '').slice(0, 90))}</span></div><span class="small dim">${ago(s.mtime)}</span></div>` }).join('') : '<div class="mw-empty">No sessions yet — press <b>New session</b> and tell Claude what to build.</div>')}
+      ${card('🎯 Next up', 'from your sessions, requests and plan', next.length ? next.map((n, i) => `<div class="mw-row" ${n.k === 's' ? `data-open="${n.s.id}"` : n.k === 'r' ? 'data-go="req"' : ''}><span class="mw-n">${i + 1}</span><div class="mw-t"><b>${esc(n.t)}</b><span style="color:${n.c}">${esc(n.sub)}</span></div></div>`).join('') : '<div class="mw-empty">Mark a session <b>Todo</b> or <b>In progress</b> (⋯ menu in Code), or add a to-do with a date — it shows up here.</div>')}
+      ${card('🗂 My projects', P.length ? P.length + ' on ' + esc(SRV) : '', P.length ? `<div class="mw-projs">${P.map(p => { const S = sess.filter(s => underF(s.cwd, p.folder)), prog = S.filter(s => (meta[s.id] || {}).status === 'progress').length;
+          return `<div class="mw-p" data-proj="${esc(p.id)}" style="--pc:${esc(p.color)}"><span class="mw-key" style="background:${esc(p.color)}">${esc(p.key)}</span><div class="mw-t"><b>${esc(p.name)}</b><span>${S.length} sessions${prog ? ` · ${prog} in progress` : ''}${p.myRole === 'lead' ? ' · lead' : ''}</span></div></div>` }).join('')}</div>` : '<div class="mw-empty">You are not in a project on this server yet.</div>')}
+      ${card('📝 My notes & plan', '<span id="mw-saved">saved automatically</span>', `<div class="mw-todo-add"><input type="text" id="mw-tt" placeholder="Next thing to build or fix…"><input type="date" id="mw-td" title="When"><button class="btn sm" id="mw-ta">Add</button></div><div id="mw-todos"></div>
+          <textarea id="mw-notes" placeholder="Your notes — ideas, commands, links, what to tell Claude tomorrow…">${esc(notes.notes || '')}</textarea>`, 'mw-notes')}
+      </div>`;
+    // wiring
+    wrap.querySelectorAll('[data-open]').forEach(x => x.onclick = () => go('code', x.dataset.open));
+    wrap.querySelectorAll('[data-go]').forEach(x => x.onclick = () => x.dataset.go === 'new' ? go('code', 'new') : go('requests'));
+    wrap.querySelectorAll('[data-proj]').forEach(x => x.onclick = () => { localStorage.setItem('devhub-proj-' + SRV, x.dataset.proj); go('code'); });
+    let todos = (notes.todos || []).slice(), saveT = null;
+    const save = () => { clearTimeout(saveT); wrap.querySelector('#mw-saved').textContent = 'saving…'; saveT = setTimeout(async () => { try { await post('/api/my-notes', { notes: wrap.querySelector('#mw-notes').value, todos }); wrap.querySelector('#mw-saved').textContent = 'saved ✓'; } catch (e) { wrap.querySelector('#mw-saved').textContent = 'not saved — ' + e.message; } }, 700); };
+    const drawTodos = () => { const L = todos.slice().sort((a, b) => (a.done - b.done) || String(a.due || '9999').localeCompare(String(b.due || '9999')));
+      wrap.querySelector('#mw-todos').innerHTML = L.length ? L.map(t => `<div class="mw-td ${t.done ? 'done' : ''} ${!t.done && t.due && t.due < today ? 'late' : ''}"><input type="checkbox" data-tk="${esc(t.id)}" ${t.done ? 'checked' : ''}><span>${esc(t.text)}</span>${t.due ? `<em>${t.due === today ? 'today' : esc(t.due)}</em>` : ''}<button class="iconbtn" data-tx="${esc(t.id)}" title="Remove">${ic('x', 'sm')}</button></div>`).join('') : '<div class="small dim" style="padding:4px 0 8px">No plans yet — add what you will build next.</div>';
+      wrap.querySelectorAll('[data-tk]').forEach(c => c.onchange = () => { const t = todos.find(x => x.id === c.dataset.tk); t.done = c.checked; drawTodos(); save(); });
+      wrap.querySelectorAll('[data-tx]').forEach(b => b.onclick = () => { todos = todos.filter(x => x.id !== b.dataset.tx); drawTodos(); save(); }); };
+    const add = () => { const tx = wrap.querySelector('#mw-tt'), v = tx.value.trim(); if (!v) return; todos.push({ id: Math.random().toString(36).slice(2, 8), text: v, due: wrap.querySelector('#mw-td').value || null, done: false, at: Date.now() }); tx.value = ''; drawTodos(); save(); };
+    wrap.querySelector('#mw-ta').onclick = add; wrap.querySelector('#mw-tt').onkeydown = e => { if (e.key === 'Enter') add(); };
+    wrap.querySelector('#mw-notes').oninput = save; drawTodos();
+    return wrap;
+  }
+
+  let days = +(localStorage.getItem('devhub-days') || 30), refreshTimer = null, lastData = null;
+
+  window.renderDashboard = async function () {
+    clearInterval(refreshTimer);
+    if (!lastData || lastData.server !== SRV) main.innerHTML = '<div class="empty">Building dashboard… (first load reads every transcript)</div>';
+    else main.querySelector('.vz-root')?.classList.add('vz-loading');
+    let d, fleet = null, tu = null;
+    try {
+      [d, fleet, tu] = await Promise.all([api('/api/dashboard?days=' + days), isAdm() && ME.servers.length > 1 ? api('/api/servers').catch(() => null) : null, isAdm() ? api('/api/team-usage?days=' + days).catch(() => null) : null]);
+    } catch (e) { main.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+    lastData = d;
+    if (view !== 'overview') return;
+    const root = el('div', { class: 'vz-root' });
+
+    // header + filters (one row, scope everything below)
+    const ranges = el('div', { class: 'vz-seg', role: 'group', 'aria-label': 'Time range' }, [7, 30, 90].map(n => {
+      const b = el('button', { class: n === days ? 'on' : '', text: `Last ${n} days` }); b.onclick = () => { days = n; localStorage.setItem('devhub-days', n); window.renderDashboard(); }; return b; }));
+    const upd = el('span', { class: 'small mute', text: 'Updated just now · auto-refresh 30 s' });
+    root.append(el('div', { class: 'vz-head' }, [
+      el('div', {}, [el('h1', { text: isAdm() ? 'Admin dashboard' : 'My dashboard' }), el('p', { class: 'sub', style: 'margin:0', text: `${d.server}${d.health ? ' · ' + d.health.host : ''} · ${d.now.sessionsTotal} sessions${isAdm() ? '' : ' in your folders'}` })]),
+      el('div', { class: 'vz-filters' }, [ranges, upd])]));
+    const sec = t => el('div', { class: 'vz-sec', text: t });
+    if (isAdm()) { const q = el('div', { class: 'vz-quick' }); for (const [lab, v] of [['＋ New session', 'code'], ['Requests', 'requests'], ['Apps & sites', 'apps'], ['Servers', 'servers'], ['Sign-ins', 'logins'], ['Activity log', 'audit']]) if (V[v]) { const b = el('button', { class: 'btn' + (v === 'code' ? ' pri' : ''), text: lab }); b.onclick = () => go(v, v === 'code' ? 'new' : undefined); q.append(b); } root.append(q); }
+
+    // alerts
+    if (d.alerts && d.alerts.length) {
+      const order = { critical: 0, serious: 1, warning: 2, info: 3 };
+      const box = el('div', { class: 'vz-alerts' });
+      for (const a of d.alerts.sort((x, y) => order[x.level] - order[y.level])) {
+        const [ic, lab] = STATUS[a.level] || STATUS.info;
+        const row = el('div', { class: 'vz-alert ' + a.level }, [el('span', { class: 'vz-alert-i', text: ic, 'aria-hidden': 'true' }), el('b', { text: lab + ':' }), el('span', { text: ' ' + a.title }), a.detail ? el('span', { class: 'mute', text: ' — ' + a.detail }) : null]);
+        if (a.view) { row.style.cursor = 'pointer'; row.onclick = () => go(a.view); }
+        box.append(row);
+      }
+      if (fleet) for (const f of fleet.filter(x => !x.ok)) box.append(el('div', { class: 'vz-alert serious' }, [el('span', { class: 'vz-alert-i', text: '▲' }), el('b', { text: 'Serious:' }), el('span', { text: ` server ${f.name} is offline` }), el('span', { class: 'mute', text: ' — ' + (f.error || '') })]));
+      root.append(box);
+    }
+
+    if (!isAdm()) { root.append(sec('My workspace')); root.append(await myWorkspace()); }
+    root.append(sec(isAdm() ? 'Today' : 'Your day'));
+    root.append(await digestCard(tu && tu.members));
+    if (tu) { root.append(sec('Team')); root.append(teamCard(tu)); }
+    root.append(sec(`Usage on ${d.server} · last ${days} days`));
+    // KPI tiles
+    const T = d.totals, sp = k => d.series.map(x => x[k]);
+    const kpis = el('div', { class: 'vz-tiles' });
+    kpis.append(
+      tile('Active sessions', fmtN(T.cur.sessions), T.cur.sessions, T.prev.sessions, sp('sessions')),
+      tile('Prompts', fmtN(T.cur.prompts), T.cur.prompts, T.prev.prompts, sp('prompts')),
+      tile('Output tokens', fmtN(T.cur.out), T.cur.out, T.prev.out, sp('out')),
+      tile('Tool calls', fmtN(T.cur.tools), T.cur.tools, T.prev.tools, sp('tools')),
+      tile('Live right now', String(d.now.live), null, null, null, `${d.now.busy} working · ${d.now.procs} processes · ${d.now.jobsRunning} portal jobs`),
+      tile('Tokens processed', fmtN(T.cur.tokens), T.cur.tokens, T.prev.tokens, sp('tokens')));
+    root.append(kpis);
+
+    // model colours follow the entity: fixed slot by overall rank in this response, Other = gray
+    const topModels = d.models.slice(0, 4).map(m => m.name);
+    const slot = ['--vz-1', '--vz-2', '--vz-3', '--vz-4'].map(css), other = css('--vz-other');
+    const colorOf = name => { const i = topModels.indexOf(name); return i >= 0 ? slot[i] : other; };
+    const keys = [...topModels, ...(d.models.length > 4 ? ['Other'] : [])], colors = keys.map(colorOf);
+    const colSeries = d.series.map(x => { const v = {}; for (const [m, n] of Object.entries(x.models)) { const k = topModels.includes(m) ? m : 'Other'; v[k] = (v[k] || 0) + n; } return { date: x.date, v }; });
+    const legend = el('div', { class: 'vz-legend' }, keys.map((k, i) => el('span', { class: 'vz-li' }, [el('span', { class: 'vz-swatch', style: `background:${colors[i]}` }), el('span', { text: k })])));
+    const tbl = el('details', { class: 'vz-table' }, [el('summary', { class: 'small', text: 'Show as table' })]);
+    const t = el('table'); t.append(el('thead', {}, el('tr', {}, ['Date', 'Prompts', 'Tool calls', 'Output tokens', 'Tokens processed', 'Active sessions'].map(h => el('th', { text: h })))));
+    const tb = el('tbody'); for (const x of [...d.series].reverse()) tb.append(el('tr', {}, [shortDate(x.date), x.prompts, x.tools, fmtN(x.out), fmtN(x.tokens), x.sessions].map((v, i) => el('td', { class: i ? 'num' : '', text: String(v) })))); t.append(tb); tbl.append(t);
+    root.append(el('div', { class: 'vz-grid2 wide' }, [
+      card('Output tokens per day', 'by model', [legend, columns(colSeries, keys, colors), tbl]),
+      card('Model mix', 'output tokens in period', hbars(d.models.map(m => ({ name: m.name, v: m.out })), { colorOf }))]));
+
+    root.append(el('div', { class: 'vz-grid2 wide' }, [
+      card('When work happens', 'prompts by weekday and hour (India time)', heatmap(d.heat)),
+      card('Prompts per day', null, columns(d.series.map(x => ({ date: x.date, v: { Prompts: x.prompts } })), ['Prompts'], [css('--vz-1')], { height: 250, width: 440, fmt: v => String(Math.round(v)) }))]));
+
+    // tools + projects
+    const projT = el('table', { class: 'vz-t' });
+    const ptop = Math.max(1, ...d.projects.map(p => p.out));
+    projT.append(el('thead', {}, el('tr', {}, ['Folder', 'Sessions', 'Prompts', 'Output tokens', ''].map((h, i) => el('th', { class: i && i < 4 ? 'num' : '', text: h })))));
+    const pb = el('tbody'); for (const p of d.projects.slice(0, 10)) pb.append(el('tr', {}, [el('td', { class: 'mono small', text: p.folder }), el('td', { class: 'num', text: String(p.sessions) }), el('td', { class: 'num', text: String(p.prompts) }), el('td', { class: 'num', text: fmtN(p.out) }),
+      el('td', { style: 'width:120px' }, el('div', { class: 'vz-thin' }, el('div', { style: `width:${Math.max(2, (p.out / ptop) * 100)}%` })))])); projT.append(pb);
+    root.append(el('div', { class: 'vz-grid2' }, [card('Tools Claude used', 'calls in period', hbars(d.tools.map(x => ({ name: x.name, v: x.n })), { color: css('--vz-1'), fmt: v => fmtN(v) })),
+      card('Busiest folders', 'by output tokens', d.projects.length ? el('div', { class: 'vz-scroll' }, projT) : el('div', { class: 'empty', text: 'No activity in this period.' }))]));
+
+    // top sessions
+    const st = el('table', { class: 'vz-t' });
+    st.append(el('thead', {}, el('tr', {}, ['Session', 'Status', 'Prompts', 'Tool calls', 'Output tokens', 'Last active'].map((h, i) => el('th', { class: i > 1 && i < 5 ? 'num' : '', text: h })))));
+    const sb = el('tbody'); for (const x of d.topSessions) { const tr = el('tr', { class: 'click' }, [el('td', {}, [el('div', { class: 'title', text: x.title }), el('div', { class: 'mono small mute', text: x.cwd || '' })]), el('td', {}, x.live ? el('span', { class: 'pill ' + (/busy|running|working/.test(x.live) ? 'busy' : 'live'), text: '● ' + x.live }) : el('span', { class: 'pill', text: 'idle' })),
+      el('td', { class: 'num', text: String(x.prompts) }), el('td', { class: 'num', text: String(x.tools) }), el('td', { class: 'num', text: fmtN(x.out) }), el('td', { text: ago(x.last) })]); tr.onclick = () => go('session', x.id); sb.append(tr); } st.append(sb);
+    root.append(card('Top sessions', 'by output tokens in period', d.topSessions.length ? el('div', { class: 'vz-scroll' }, st) : el('div', { class: 'empty', text: 'No activity in this period.' })));
+
+    // live now
+    const lp = el('table', { class: 'vz-t' });
+    lp.append(el('thead', {}, el('tr', {}, ['PID', 'Session', 'Status', 'Uptime', 'RAM', 'CPU'].map((h, i) => el('th', { class: i > 2 ? 'num' : '', text: h })))));
+    const lb = el('tbody'); for (const p of d.processes) { const tr = el('tr', { class: p.sessionId ? 'click' : '' }, [el('td', { class: 'mono nowrap', text: String(p.pid) }), el('td', {}, [el('div', { class: 'title', text: p.title || (p.portalJob ? `Portal job #${p.portalJob.id} (${p.portalJob.owner})` : 'claude ' + (p.entrypoint || '')) }), el('div', { class: 'mono small mute', text: p.cwd || '' })]),
+      el('td', {}, el('span', { class: 'pill ' + (/busy|running|working/.test(p.status) ? 'busy' : 'live'), text: '● ' + p.status })), el('td', { class: 'num', text: dur(p.elapsed) }), el('td', { class: 'num', text: p.rssMB + ' MB' }), el('td', { class: 'num', text: p.cpu + '%' })]); if (p.sessionId) tr.onclick = () => go('session', p.sessionId); lb.append(tr); } lp.append(lb);
+    const liveCard = card('Live now', `${d.processes.length} Claude processes`, d.processes.length ? el('div', { class: 'vz-scroll' }, lp) : el('div', { class: 'empty', text: 'Nothing running.' }));
+    if (d.jobs.some(j => j.running)) liveCard.append(el('div', { class: 'small', style: 'margin-top:8px' }, [el('b', { text: 'Running portal jobs: ' }), ...d.jobs.filter(j => j.running).map(j => el('span', { class: 'pill busy', style: 'margin-right:6px', text: `#${j.id} ${j.owner} · ${ago(j.startedAt)}` }))]));
+
+    root.append(sec(isAdm() ? 'Servers & health' : 'Running now'));
+    if (isAdm()) {
+      const h = d.health;
+      const healthCard = card('Server health', `${h.host} · up ${dur(h.uptime)} · ${h.cpus} cores`, [
+        meter('CPU load (5 min)', h.load[1] / h.cpus, `${h.load[1].toFixed(2)} / ${h.cpus}`),
+        meter('Memory', 1 - h.mem.free / h.mem.total, `${fmtB(h.mem.total - h.mem.free)} of ${fmtB(h.mem.total)}`),
+        h.disk ? meter('Disk (home)', 1 - h.disk.free / h.disk.total, `${fmtB(h.disk.total - h.disk.free)} of ${fmtB(h.disk.total)}`) : null,
+        el('div', { class: 'small mute', style: 'margin-top:6px', text: `Transcripts use ${fmtB(h.transcripts)} · Node ${h.node}` })]);
+      root.append(el('div', { class: 'vz-grid2' }, [liveCard, healthCard]));
+
+      if (fleet) {
+        const fl = el('div', { class: 'vz-fleet' });
+        for (const f of fleet) { const c = el('div', { class: 'vz-fleet-c' + (f.name === SRV ? ' on' : '') }, [el('div', {}, [el('b', { text: f.name }), f.local ? el('span', { class: 'pill', style: 'margin-left:6px', text: 'hub' }) : null]),
+          el('div', { class: 'small' }, f.ok ? el('span', { class: 'pill live', text: '● online' }) : el('span', { class: 'pill err', text: '✕ offline' })),
+          el('div', { class: 'small mute', text: f.ok ? `${f.sessions} sessions · ${f.live} live · ${f.procs} processes` : (f.error || '') })]);
+          c.onclick = () => { setSrv(f.name); window.renderDashboard(); }; fl.append(c); }
+        root.append(card('Servers', 'click one to switch the dashboard', fl));
+      }
+
+      root.append(sec('People & activity'));
+      const dt = el('table', { class: 'vz-t' });
+      dt.append(el('thead', {}, el('tr', {}, ['Developer', 'Folders', 'Modes', 'Last sign-in', 'Actions (7 d)', 'Runs (7 d)', 'Failed sign-ins (7 d)'].map((x, i) => el('th', { class: i > 3 ? 'num' : '', text: x })))));
+      const db = el('tbody'); for (const x of d.developers) { const tr = el('tr', { class: 'click' }, [el('td', {}, [el('b', { text: x.username }), x.disabled ? el('span', { class: 'pill err', style: 'margin-left:6px', text: 'disabled' }) : null]),
+        el('td', { class: 'mono small', text: x.projects.length ? x.projects.join(', ') : '— none —' }), el('td', { class: 'small', text: x.modes.join(', ') }), el('td', { text: x.lastLogin ? ago(x.lastLogin) : 'never' }),
+        el('td', { class: 'num', text: String(x.actions7d) }), el('td', { class: 'num', text: String(x.runs7d) }), el('td', { class: 'num', text: String(x.failed7d) })]); tr.onclick = () => go('audit', x.username); db.append(tr); } dt.append(db);
+      root.append(card('Developers', 'click a row for their activity', d.developers.length ? el('div', { class: 'vz-scroll' }, dt) : el('div', { class: 'empty', text: 'No developers yet.' })));
+
+      const feed = el('div', { class: 'vz-feed' });
+      for (const r of d.activity) { const { ts, user, action, ...rest } = r; const det = Object.entries(rest).filter(([k]) => k !== 'ip').map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ');
+        feed.append(el('div', { class: 'vz-feed-r' }, [el('span', { class: 'small mute vz-feed-t', text: ago(ts) }), el('b', { text: user }), el('span', { class: 'pill' + (/fail|blocked/.test(action) ? ' err' : ''), text: action }), el('span', { class: 'small mute', text: det.slice(0, 140) })])); }
+      root.append(card('Recent activity', null, [feed, el('a', { href: '#audit', class: 'small', text: 'Full activity log →' })]));
+    } else root.append(liveCard);
+
+    main.replaceChildren(root);
+    const t0 = Date.now();
+    refreshTimer = setInterval(() => {
+      if (view !== 'overview') return clearInterval(refreshTimer);
+      const s = Math.round((Date.now() - t0) / 1000); upd.textContent = `Updated ${s < 5 ? 'just now' : s + ' s ago'} · auto-refresh 30 s`;
+      if (s >= 30 && !document.hidden && !document.querySelector('.vz-root details[open]') && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('.mw'))) window.renderDashboard();
+    }, 5000);
+  };
+})();

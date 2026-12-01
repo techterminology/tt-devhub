@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#faf9f5">
+<link rel="icon" href="/icon-192.png?v=2" sizes="192x192"><link rel="icon" href="/favicon-32.png?v=2" sizes="32x32"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2"><link rel="manifest" href="/manifest.webmanifest?v=2">
+<title>TT DevHub · Sign in</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:#faf9f5;color:#1f1e1d;font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+body{min-height:100vh;display:grid;place-items:center;padding:20px;background:
+  radial-gradient(600px 400px at 20% 10%,rgba(217,119,87,.14),transparent 60%),radial-gradient(500px 400px at 85% 90%,rgba(201,100,66,.08),transparent 60%),#faf9f5}
+.box{width:min(380px,100%)}
+.logo{display:flex;align-items:center;gap:12px;margin-bottom:26px;justify-content:center}
+.logoimg{width:44px;height:44px;border-radius:8px;box-shadow:0 4px 14px rgba(201,100,66,.3)}.logo b{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#d97757,#c15f3c);display:grid;place-items:center;color:#fff;font-size:14px;box-shadow:0 8px 24px rgba(201,100,66,.3)}
+.logo span{font-size:18px;font-weight:700;letter-spacing:-.01em}
+form{background:#fff;border:1px solid #e6e2d6;border-radius:16px;padding:26px;box-shadow:0 20px 60px rgba(60,50,30,.08)}
+h1{font-size:18px;margin:0 0 4px}p{color:#6b6a63;margin:0 0 20px;font-size:13px}
+label{display:block;font-size:12px;color:#6b6a63;margin:12px 0 6px}
+input{width:100%;padding:11px 12px;border:1px solid #e6e2d6;border-radius:10px;background:#faf9f5;color:inherit;font:inherit;outline:none}
+input:focus{border-color:#c96442;box-shadow:0 0 0 3px rgba(201,100,66,.15)}
+button{margin-top:20px;width:100%;padding:11px;border:0;border-radius:10px;background:#c96442;color:#fff;font:600 14px inherit;font-family:inherit;cursor:pointer;box-shadow:0 6px 18px rgba(201,100,66,.3)}
+button:hover{background:#b5583a}
+.err{color:#b3362f;font-size:13px;margin-top:12px;min-height:18px;text-align:center}
+.foot{text-align:center;color:#8e8b82;font-size:12px;margin-top:18px}
+@media (prefers-color-scheme:dark){html,body{background:#1f1e1d;color:#f5f4ef}body{background:radial-gradient(600px 400px at 20% 10%,rgba(217,119,87,.16),transparent 60%),#1f1e1d}
+form{background:#2b2a28;border-color:#3a3935;box-shadow:0 20px 60px rgba(0,0,0,.35)}input{background:#1a1918;border-color:#3a3935}p,label{color:#a8a59c}.err{color:#f2a59c}}
+</style><script>
+// TT DevHub "Install app" for every browser. Chrome/Edge/Samsung (Android, desktop) get the browser's own one-tap
+// install prompt; iPhone/iPad browsers and Firefox get an arrow pointing at the right button for that browser.
+(function(){
+  var ua=navigator.userAgent, ipad=/iPad/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  var ios=/iPhone|iPod/.test(ua)||ipad, android=/Android/.test(ua);
+  var standalone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+  var crios=/CriOS/.test(ua), fxios=/FxiOS/.test(ua), edgios=/EdgiOS/.test(ua), samsung=/SamsungBrowser/.test(ua), fxand=android&&/Firefox/.test(ua);
+  var mobile=ios||android, deferred=null, DISMISS='tt-install-later';
+  var C='#c96442';
+  function el(html,style){var d=document.createElement('div');d.innerHTML=html;d.setAttribute('style',style);return d}
+  function onBody(f){if(document.body)f();else addEventListener('DOMContentLoaded',f)}
+  // where the browser keeps its share / install button, and what to tap
+  function how(){
+    if(ios&&!crios&&!fxios&&!edgios)return ipad?{pos:'top',arrow:'⬆',steps:['Tap <b>Share</b> ⬆ at the top right','Choose <b>Add to Home Screen</b> → <b>Add</b>']}
+                                             :{pos:'bottom',arrow:'⬇',steps:['Tap <b>Share</b> ⬆ in the bar below','Choose <b>Add to Home Screen</b> → <b>Add</b>']};
+    if(crios)return{pos:'top',arrow:'⬆',steps:['Tap <b>Share</b> ⬆ at the top right (next to the address)','Choose <b>Add to Home Screen</b> → <b>Add</b>']};
+    if(edgios)return{pos:'bottom',arrow:'⬇',steps:['Tap the <b>⋯</b> menu below','Tap <b>Share</b> → <b>Add to Home Screen</b>']};
+    if(fxios)return{pos:'bottom',arrow:'⬇',steps:['Tap the <b>☰</b> menu below','Tap <b>Share</b> → <b>Add to Home Screen</b>']};
+    if(samsung)return{pos:'bottom',arrow:'⬇',steps:['Tap the <b>☰</b> menu at the bottom right','Tap <b>Add page to</b> → <b>Home screen</b>']};
+    if(fxand)return{pos:'top',arrow:'⬆',steps:['Tap the <b>⋮</b> menu at the top right','Tap <b>Install</b> (or <b>Add to Home screen</b>)']};
+    if(android)return{pos:'top',arrow:'⬆',steps:['Tap the <b>⋮</b> menu at the top right','Tap <b>Install app</b> (or <b>Add to Home screen</b>)']};
+    return{pos:'top',arrow:'⬆',steps:['In the browser menu choose <b>Install TT DevHub</b>','(Safari on Mac: <b>File → Add to Dock</b>)']};
+  }
+  function guide(extra){
+    var g=how(), old=document.getElementById('tt-guide');if(old)old.remove();
+    var top=g.pos==='top', list=g.steps.concat(extra||[]).map(function(s,i){return (i+1)+'. '+s}).join('<br>');
+    var d=el((top?'<div style="font-size:40px;line-height:1;text-align:right;margin:-4px 4px 6px;animation:ttbob 1s ease-in-out infinite">'+g.arrow+'</div>':'')+
+      '<div style="font-size:17px;font-weight:700;margin-bottom:6px">Install the TT DevHub app</div><div style="line-height:1.75;font-size:15px">'+list+'</div>'+
+      (!top?'<div style="font-size:40px;line-height:1;margin-top:8px;animation:ttbob 1s ease-in-out infinite">'+g.arrow+'</div>':'')+
+      '<button type="button" style="margin-top:6px;background:none;border:0;color:inherit;opacity:.75;font:inherit;text-decoration:underline">Close</button>',
+      'position:fixed;left:12px;right:12px;'+(top?'top:calc(10px + env(safe-area-inset-top))':'bottom:calc(12px + env(safe-area-inset-bottom))')+
+      ';z-index:9999;background:'+C+';color:#fff;border-radius:18px;padding:14px 18px 10px;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.35);font-family:system-ui,-apple-system,sans-serif');
+    d.id='tt-guide';d.querySelector('button').onclick=function(){d.remove()};onBody(function(){document.body.appendChild(d)});
+  }
+  function install(){
+    var card=document.getElementById('tt-install');if(card)card.remove();
+    if(deferred){deferred.prompt();deferred.userChoice.then(function(){deferred=null});return}
+    guide();
+  }
+  function card(){
+    if(standalone||!mobile||document.getElementById('tt-install')||document.getElementById('tt-guide'))return;
+    if(+localStorage.getItem(DISMISS)>Date.now())return;
+    var d=el('<img src="/apple-touch-icon.png?v=2" alt="" style="width:40px;height:40px;border-radius:10px;flex:none">'+
+      '<div style="flex:1;min-width:0"><b style="display:block">Get the TT DevHub app</b><span style="font-size:13px;opacity:.75">'+(deferred?'One tap — opens like a normal app':'Home Screen icon + notifications')+'</span></div>'+
+      '<button type="button" data-i style="border:0;border-radius:10px;background:'+C+';color:#fff;font:600 14px system-ui;padding:9px 14px">Install</button>'+
+      '<button type="button" data-x aria-label="Later" style="border:0;background:none;font-size:20px;line-height:1;padding:6px;color:inherit;opacity:.6">×</button>',
+      'position:fixed;left:10px;right:10px;bottom:calc(74px + env(safe-area-inset-bottom));z-index:9998;display:flex;gap:10px;align-items:center;'+
+      'background:var(--card,#fff);color:var(--ink,#1f1e1d);border:1px solid rgba(201,100,66,.45);border-radius:14px;padding:10px 10px 10px 12px;'+
+      'box-shadow:0 10px 30px rgba(0,0,0,.15);font-family:system-ui,-apple-system,sans-serif;font-size:14px');
+    d.id='tt-install';
+    if(!document.getElementById('navlist'))d.style.bottom='calc(14px + env(safe-area-inset-bottom))'; // sign-in page has no bottom menu
+    d.querySelector('[data-i]').onclick=install;
+    d.querySelector('[data-x]').onclick=function(){localStorage.setItem(DISMISS,Date.now()+3*864e5);d.remove()};
+    onBody(function(){document.body.appendChild(d)});
+  }
+  addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferred=e;window.ttInstall.native=true;var c=document.getElementById('tt-install');if(c){c.remove();card()}});
+  addEventListener('appinstalled',function(){['tt-install','tt-guide'].forEach(function(i){var e=document.getElementById(i);if(e)e.remove()})});
+  var st=document.createElement('style');st.textContent='@keyframes ttbob{50%{transform:translateY(7px)}}';document.head.appendChild(st);
+  window.ttInstall={installed:standalone,native:false,run:install,guide:guide,card:card};
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(function(){}); // lets Chrome offer one-tap install from the sign-in page too
+  if(/[?&]addapp=1/.test(location.search)){ // opened from the old app's "Update" button
+    try{history.replaceState(null,'',location.pathname+location.hash)}catch(e){}
+    guide(['Then delete the old TT DevHub icon']);
+  } else setTimeout(card,3500);
+})();
+</script>
+</head><body>
+<div class="box">
+  <div class="logo"><img src="/icon.svg" alt="" class="logoimg"><span>TT DevHub</span></div>
+  <form id="f"><h1>Welcome back</h1><p>Sign in to your workspace</p>
+    <label for="un">Username</label><input id="un" type="text" autocomplete="username" autofocus>
+    <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
+    <button>Sign in</button><div class="err" id="e"></div></form>
+  <div class="foot">Claude Code workspace for your team</div>
+</div>
+<script>
+fetch('/brand.json').then(r=>r.json()).then(b=>{document.title=(b.name||'TT DevHub')+' · Sign in';const lg=document.querySelector('.logo');
+  if(b.logo){lg.innerHTML='';const dark=matchMedia('(prefers-color-scheme: dark)').matches;const i=new Image();i.src=dark?b.logo:(b.logoLight||b.logo);i.alt=b.name||'';i.style.cssText='max-height:56px;max-width:260px;object-fit:contain';lg.append(i)}
+  else if(b.name){lg.querySelector('span').textContent=b.name;if(b.icon)lg.querySelector('img').src=b.icon}
+  if(b.icon)document.querySelectorAll('link[rel=icon],link[rel=apple-touch-icon]').forEach(l=>{l.href=b.icon;l.removeAttribute('type');l.removeAttribute('sizes')})}).catch(()=>{});
+f.onsubmit=async ev=>{ev.preventDefault();e.textContent='';
+const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:un.value.trim(),password:pw.value})});
+if(r.ok)location.reload();else e.textContent=(await r.json()).error||'Sign-in failed'};
+</script></body></html>

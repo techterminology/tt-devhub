@@ -1,0 +1,229 @@
+#!/usr/bin/env node
+// devhub — manage every Claude Code session from the terminal, via the TT DevHub API.
+'use strict';
+const fs = require('fs'), path = require('path'), os = require('os'), readline = require('readline');
+
+const env = {};
+for (const f of [path.join(__dirname, '.env'), path.join(os.homedir(), '.config', 'devhub.env')]) {
+  try { for (const l of fs.readFileSync(f, 'utf8').split('\n')) { const m = l.match(/^\s*([A-Z_]+)\s*=\s*(.*)\s*$/); if (m) env[m[1]] = m[2]; } } catch {}
+}
+const URL_ = process.env.DEVHUB_URL || env.DEVHUB_URL || `http://127.0.0.1:${env.PORT || 5393}`;
+const TOKEN = process.env.DEVHUB_TOKEN || env.ADMIN_TOKEN;
+
+const tty = process.stdout.isTTY;
+const c = (n, s) => tty ? `\x1b[${n}m${s}\x1b[0m` : String(s);
+const dim = s => c(2, s), bold = s => c(1, s), green = s => c(32, s), yellow = s => c(33, s), red = s => c(31, s), cyan = s => c(36, s);
+const fmtN = n => n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n || 0);
+const fmtB = b => b >= 1e9 ? (b / 1e9).toFixed(2) + 'GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + 'MB' : (b / 1e3).toFixed(0) + 'KB';
+const ago = t => { if (!t) return '—'; const s = (Date.now() - new Date(t)) / 1e3; return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd'; };
+const dur = s => s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd';
+const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' '); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+const pad = (s, n) => { s = String(s); const vis = s.replace(/\x1b\[[0-9;]*m/g, ''); return s + ' '.repeat(Math.max(0, n - vis.length)); };
+const die = m => { console.error(red('✗ ') + m); process.exit(1); };
+
+const SERVER = () => fl.server || process.env.DEVHUB_SERVER || '';
+const withSrv = p => SERVER() && !/^\/api\/(me|users|servers)(\/|$|\?)/.test(p) ? p + (p.includes('?') ? '&' : '?') + 'server=' + encodeURIComponent(SERVER()) : p;
+async function api(p, body) {
+  p = withSrv(p);
+  if (!TOKEN) die('No ADMIN_TOKEN found. Put it in ~/tt-devhub/.env or ~/.config/devhub.env, or set DEVHUB_TOKEN.');
+  let r;
+  try {
+    r = await fetch(URL_ + p, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  } catch (e) { die(`Cannot reach the portal at ${URL_} (${e.cause?.code || e.message}). Is pm2 app tt-devhub running?`); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) die(j.error || r.statusText);
+  return j;
+}
+
+// args: positional + --flags
+const argv = process.argv.slice(2), pos = [], fl = {};
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a.startsWith('--')) { const [k, v] = a.slice(2).split('='); if (v !== undefined) fl[k] = v; else if (['live', 'all', 'force', 'yes', 'json', 'tools', 'no-follow'].includes(k)) fl[k] = true; else fl[k] = argv[++i]; }
+  else if (/^-[a-z]$/.test(a)) { const k = { n: 'n', a: 'all', l: 'live', y: 'yes', f: 'force', m: 'mode', d: 'cwd', j: 'json' }[a[1]] || a[1]; if (['n', 'mode', 'cwd'].includes(k)) fl[k] = argv[++i]; else fl[k] = true; }
+  else pos.push(a);
+}
+const [cmd = 'help', ...rest] = pos;
+const out = x => { if (fl.json) { console.log(JSON.stringify(x, null, 2)); return true; } return false; };
+
+async function resolve(ref, archived) {
+  if (!ref) die('Give a session id (first few characters are enough) or part of its title.');
+  const list = await api(archived ? '/api/archive' : '/api/sessions');
+  let m = list.filter(s => s.id.startsWith(ref.toLowerCase()));
+  if (!m.length) m = list.filter(s => s.title.toLowerCase().includes(ref.toLowerCase()));
+  if (!m.length) die(`No ${archived ? 'archived ' : ''}session matches “${ref}”.`);
+  if (m.length > 1) { console.error(yellow(`“${ref}” matches ${m.length} sessions — be more specific:`)); for (const s of m.slice(0, 10)) console.error('  ' + s.id.slice(0, 8) + '  ' + cut(s.title, 70)); process.exit(1); }
+  return m[0];
+}
+const status = l => !l ? dim('idle') : /busy|running|working/.test(l.status) ? yellow('● ' + l.status) : green('● ' + l.status);
+const confirm = q => fl.yes || !process.stdin.isTTY ? Promise.resolve(!!fl.yes) : new Promise(r => { const rl = readline.createInterface({ input: process.stdin, output: process.stdout }); rl.question(q + ' [y/N] ', a => { rl.close(); r(/^y/i.test(a)); }); });
+
+function printMsg(m) {
+  const t = m.ts ? dim(new Date(m.ts).toLocaleString()) : '';
+  if (m.k === 'user') console.log(`\n${bold(cyan('You'))} ${t}\n${m.text}`);
+  else if (m.k === 'assistant') console.log(`\n${bold('Claude')} ${t}\n${m.text}`);
+  else if (m.k === 'tool') console.log(dim(`  🔧 ${m.name} ${cut(m.text, 110)}`));
+  else if (m.k === 'result') { if (fl.tools || m.err) console.log((m.err ? red : dim)(`  ↳ ${cut(m.text, 160)}`)); }
+  else if (m.k === 'stderr') console.log(red(cut(m.text, 300)));
+  else if (m.k === 'meta') {}
+  else console.log(dim(`  — ${m.text}`));
+}
+async function follow(jobId) {
+  const r = await fetch(URL_ + withSrv(`/api/jobs/${jobId}/stream`), { headers: { Authorization: 'Bearer ' + TOKEN } });
+  if (!r.ok) die('cannot stream job ' + jobId);
+  let buf = '';
+  const dec = new TextDecoder();
+  for await (const chunk of r.body) {
+    buf += dec.decode(chunk, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const block = buf.slice(0, i); buf = buf.slice(i + 2);
+      if (block.startsWith('event: end')) return;
+      const d = block.match(/^data: (.*)$/m); if (d) printMsg(JSON.parse(d[1]));
+    }
+  }
+}
+
+const cmds = {
+  async status() {
+    const o = await api('/api/overview'); if (out(o)) return;
+    console.log(`${bold(o.host)}  load ${o.load.map(x => x.toFixed(2)).join(' ')}  RAM ${fmtB(o.mem.total - o.mem.free)}/${fmtB(o.mem.total)}`);
+    console.log(`Sessions ${bold(o.sessions)}  live ${green(o.live)}  processes ${o.procs}  portal jobs ${o.jobs}  archived ${o.archived}  disk ${fmtB(o.size)}`);
+    console.log(`Tokens  out ${fmtN(o.tokens.out)}  in ${fmtN(o.tokens.in)}  cache read ${fmtN(o.tokens.cacheRead)}  cache write ${fmtN(o.tokens.cacheWrite)}`);
+    console.log(dim('\nProjects:')); for (const p of o.projects) console.log(`  ${pad(p.sessions, 4)} ${pad(fmtB(p.size), 8)} ${pad(ago(p.last), 5)} ${p.label}`);
+  },
+  async ls() {
+    let list = await api('/api/sessions');
+    const q = rest.join(' ').toLowerCase();
+    if (q) list = list.filter(s => (s.title + ' ' + s.cwd + ' ' + s.id + ' ' + s.firstPrompt).toLowerCase().includes(q));
+    if (fl.live) list = list.filter(s => s.live);
+    if (!fl.all) list = list.slice(0, +fl.n || 20);
+    if (out(list)) return;
+    console.log(dim(pad('ID', 10) + pad('STATUS', 18) + pad('LAST', 6) + pad('PROMPTS', 8) + pad('OUT', 8) + 'TITLE  (folder)'));
+    for (const s of list) console.log(pad(s.id.slice(0, 8), 10) + pad(status(s.live), 18) + pad(ago(s.mtime), 6) + pad(s.prompts, 8) + pad(fmtN(s.tokens.out), 8) + cut(s.title, 60) + dim('  ' + (s.cwd || s.projectLabel)));
+    if (!fl.all) console.log(dim(`\n(showing up to ${+fl.n || 20}; use --all, --live, -n N, or a filter word)`));
+  },
+  async show() {
+    const s = await resolve(rest[0]); const d = await api('/api/sessions/' + s.id); if (fl.json && out(d)) return;
+    console.log(`${bold(d.title)}\n${dim('id')} ${d.id}\n${dim('folder')} ${d.cwd}\n${dim('status')} ${status(d.live)}${d.live ? dim(' pid ' + d.live.pid + ' (' + d.live.entrypoint + ')') : ''}`);
+    console.log(`${dim('active')} ${new Date(d.first).toLocaleString()} → ${new Date(d.last).toLocaleString()}\n${dim('usage')} ${d.prompts} prompts, ${d.tools} tool calls, ${fmtN(d.tokens.out)} output tokens, ${fmtB(d.size)}`);
+    const n = +fl.n || 10;
+    const m = await api(`/api/sessions/${s.id}/messages?limit=${Math.min(1000, n * 6)}`);
+    const msgs = m.messages.filter(x => x.k === 'user' || x.k === 'assistant' || fl.tools);
+    console.log(dim(`\n── last ${Math.min(n, msgs.length)} messages (of ${m.total} entries; -n N for more, --tools for tool calls) ──`));
+    for (const x of msgs.slice(-n)) printMsg(x);
+  },
+  async ps() {
+    const ps = await api('/api/processes'); if (out(ps)) return;
+    const sess = Object.fromEntries((await api('/api/sessions')).map(s => [s.id, s]));
+    console.log(dim(pad('PID', 9) + pad('SESSION', 10) + pad('STATUS', 18) + pad('UP', 6) + pad('RAM', 8) + 'TITLE'));
+    for (const p of ps) { const s = sess[p.sessionId]; console.log(pad(p.pid, 9) + pad(p.sessionId ? p.sessionId.slice(0, 8) : '—', 10) + pad(p.session ? status(p.session) : 'running', 18) + pad(dur(p.elapsed), 6) + pad(p.rssMB + 'MB', 8) + (s ? cut(s.title, 50) : dim(cut(p.args, 60))) + (p.portalJob ? cyan(' [portal job]') : '')); }
+  },
+  async stop() {
+    const ref = rest[0]; if (!ref) die('usage: devhub stop <pid | session>');
+    let pid = /^\d+$/.test(ref) ? +ref : null, label = 'pid ' + ref;
+    if (!pid) { const s = await resolve(ref); if (!s.live) die('That session has no running process.'); pid = s.live.pid; label = `“${cut(s.title, 50)}” (pid ${pid})`; }
+    if (!await confirm(`Stop Claude process ${label}?`)) return console.log('Cancelled.');
+    await api(`/api/processes/${pid}/stop`, { force: !!fl.force }); console.log(green('✓ ') + 'Stop signal sent to ' + label);
+  },
+  async send() {
+    const s = await resolve(rest[0]); const prompt = rest.slice(1).join(' ') || (!process.stdin.isTTY ? fs.readFileSync(0, 'utf8') : '');
+    if (!prompt.trim()) die('usage: devhub send <session> "message"');
+    const j = await api('/api/jobs', { prompt, resume: s.id, permissionMode: fl.mode || 'default', model: fl.model });
+    console.log(dim(`→ job #${j.id} continuing “${cut(s.title, 50)}” in ${j.cwd} (mode ${j.permissionMode})`));
+    if (!fl['no-follow']) await follow(j.id);
+  },
+  async run() {
+    const prompt = rest.join(' ') || (!process.stdin.isTTY ? fs.readFileSync(0, 'utf8') : '');
+    if (!prompt.trim()) die('usage: devhub run "prompt" [--cwd DIR] [--name N] [--mode M] [--model M]');
+    const j = await api('/api/jobs', { prompt, cwd: path.resolve(fl.cwd || process.cwd()), name: fl.name, permissionMode: fl.mode || 'default', model: fl.model });
+    console.log(dim(`→ job #${j.id} started in ${j.cwd} (mode ${j.permissionMode})`));
+    if (!fl['no-follow']) { await follow(j.id); const jj = (await api('/api/jobs')).find(x => x.id === j.id); if (jj && jj.sessionId) console.log(dim(`\nsession ${jj.sessionId.slice(0, 8)} — continue with: devhub send ${jj.sessionId.slice(0, 8)} "…"`)); }
+  },
+  async jobs() {
+    const js = await api('/api/jobs'); if (out(js)) return;
+    if (!js.length) return console.log(dim('No portal jobs since the portal last restarted.'));
+    for (const j of js) console.log(pad('#' + j.id, 5) + pad(j.running ? yellow('running') : j.exitCode ? red('exit ' + j.exitCode) : green('done'), 10) + pad(ago(j.startedAt), 5) + pad(j.sessionId ? j.sessionId.slice(0, 8) : '—', 10) + cut(j.prompt, 60) + (j.cost != null ? dim(` $${j.cost.toFixed(4)}`) : ''));
+  },
+  async job() { if (!rest[0]) die('usage: devhub job <number>'); await follow(+rest[0].replace('#', '')); },
+  async kill() { if (!rest[0]) die('usage: devhub kill <job number>'); await api(`/api/jobs/${+rest[0].replace('#', '')}/stop`, {}); console.log(green('✓ ') + 'Job stopped'); },
+  async search() {
+    const q = rest.join(' '); if (q.length < 2) die('usage: devhub search <text>');
+    const r = await api('/api/search?q=' + encodeURIComponent(q)); if (out(r)) return;
+    if (!r.length) return console.log(dim('No matches.'));
+    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    for (const s of r) { console.log(`\n${bold(s.id.slice(0, 8))}  ${s.title}  ${dim(s.projectLabel + ' · ' + ago(s.mtime))}`); for (const x of s.snippets) console.log('  ' + dim(x.role === 'user' ? 'You:' : 'Claude:') + ' ' + cut(x.text, 220).replace(re, m => yellow(m))); }
+  },
+  async rename() { const s = await resolve(rest[0]); const t = rest.slice(1).join(' '); if (!t) die('usage: devhub rename <session> "new title"'); await api(`/api/sessions/${s.id}/rename`, { title: t }); console.log(green('✓ ') + `Renamed ${s.id.slice(0, 8)} → ${t}`); },
+  async archive() { const s = await resolve(rest[0]); if (!await confirm(`Archive “${cut(s.title, 60)}”?`)) return console.log('Cancelled.'); await api(`/api/sessions/${s.id}/archive`, {}); console.log(green('✓ ') + 'Archived'); },
+  async archived() { const l = await api('/api/archive'); if (out(l)) return; if (!l.length) return console.log(dim('Archive is empty.')); for (const s of l) console.log(pad(s.id.slice(0, 8), 10) + pad(fmtB(s.size), 8) + cut(s.title, 60) + dim('  ' + (s.cwd || s.projectLabel))); },
+  async restore() { const s = await resolve(rest[0], true); await api(`/api/archive/${s.id}/restore`, {}); console.log(green('✓ ') + 'Restored ' + s.id.slice(0, 8)); },
+  async delete() { const s = await resolve(rest[0], true); if (!await confirm(red(`Permanently delete “${cut(s.title, 60)}”? This cannot be undone.`))) return console.log('Cancelled.'); await api(`/api/archive/${s.id}/delete`, {}); console.log(green('✓ ') + 'Deleted'); },
+  async me() { const m = await api('/api/me'); if (out(m)) return; console.log(`${bold(m.username)} (${m.role})\nfolders: ${m.projects.join(', ') || '—'}\nmodes: ${m.modes.join(', ')}`); },
+  async users() {
+    const l = await api('/api/users'); if (out(l)) return;
+    if (!l.length) return console.log(dim('No developers yet. Add one: devhub user add <name> --folders /path/a,/path/b'));
+    for (const u of l) console.log(pad(bold(u.username), 16) + pad(u.disabled ? red('disabled') : green('active'), 10) + pad(u.lastLogin ? ago(u.lastLogin) : 'never', 7) + dim('modes ' + u.modes.join(',') + '  ') + u.projects.join(', '));
+  },
+  async user() {
+    const [sub, name] = rest;
+    const creds = r => { if (r.password) console.log(`password: ${bold(r.password)}`); if (r.token) console.log(`token:    ${bold(r.token)}\n${dim(`CLI on their machine: DEVHUB_URL=${URL_} DEVHUB_TOKEN=${r.token} devhub ls`)}`); if (r.password || r.token) console.log(yellow('Shown only once — pass these on now.')); };
+    const modes = fl.modes ? String(fl.modes).split(',') : undefined;
+    if (sub === 'add') { if (!name) die('usage: devhub user add <name> --folders /a,/b [--modes default,plan] [--password P]'); const r = await api('/api/users', { username: name, projects: String(fl.folders || '').split(','), modes, password: fl.password, note: fl.note }); console.log(green('✓ ') + `Created ${r.user.username} → ${r.user.projects.join(', ') || '(no folders yet)'}`); creds(r); }
+    else if (sub === 'set') { if (!name) die('usage: devhub user set <name> [--folders /a,/b] [--modes default,plan]'); const r = await api('/api/users/' + name, { projects: fl.folders !== undefined ? String(fl.folders).split(',') : undefined, modes }); console.log(green('✓ ') + `${name}: ${r.user.projects.join(', ')} · modes ${r.user.modes.join(',')}`); }
+    else if (sub === 'password') { creds(await api('/api/users/' + name, { resetPassword: true, password: fl.password })); }
+    else if (sub === 'token') { creds(await api('/api/users/' + name, { newToken: true })); }
+    else if (sub === 'disable' || sub === 'enable') { await api('/api/users/' + name, { disabled: sub === 'disable' }); console.log(green('✓ ') + `${name} ${sub}d`); }
+    else if (sub === 'rm') { if (!await confirm(`Delete user ${name}?`)) return console.log('Cancelled.'); await api(`/api/users/${name}/delete`, {}); console.log(green('✓ ') + 'Deleted ' + name); }
+    else die('usage: devhub user add|set|password|token|disable|enable|rm <name>');
+  },
+  async log() {
+    const rows = await api('/api/audit' + (rest[0] ? '?user=' + encodeURIComponent(rest[0]) : '')); if (out(rows)) return;
+    for (const r of rows.slice(0, +fl.n || 30)) { const { ts, user, action, ...d } = r; console.log(pad(dim(ago(ts)), 6) + pad(user, 14) + pad(/fail/.test(action) ? red(action) : cyan(action), 16) + cut(Object.entries(d).map(([k, v]) => k + '=' + (typeof v === 'object' ? JSON.stringify(v) : v)).join(' '), 120)); }
+  },
+  async servers() {
+    const l = await api('/api/servers'); if (out(l)) return;
+    for (const x of l) console.log(pad(bold(x.name), 14) + pad(x.local ? cyan('hub') : x.ok ? green('online') : x.ok === false ? red('offline') : '', 10) + pad(x.sessions ?? '', 6) + dim((x.url || '') + (x.error ? '  ' + x.error : '')));
+  },
+  async server() {
+    const [sub, name, url] = rest;
+    if (sub === 'add') { if (!name) die('usage: devhub server add <name>'); const r = await api('/api/servers', { name }); console.log(green('✓ ') + `Added ${name}. Run this on that server:\n\n  curl -fsSL ${URL_.replace('127.0.0.1:5393', 'tt-devhub.wpconnect.in').replace(/^http:\/\/tt/, 'https://tt')}/agent/install.sh | bash -s -- --name ${name} --token ${r.token}\n\nthen: devhub server url ${name} http://<its-tailscale-ip>:5393`); }
+    else if (sub === 'url') { if (!url) die('usage: devhub server url <name> <http://host:port>'); await api('/api/servers/' + name, { url }); console.log(green('✓ ') + 'Saved. Check: devhub servers'); }
+    else if (sub === 'rm') { if (!await confirm(`Remove server ${name} from the hub?`)) return console.log('Cancelled.'); await api(`/api/servers/${name}/delete`, {}); console.log(green('✓ ') + 'Removed ' + name); }
+    else die('usage: devhub server add|url|rm <name> [url]');
+  },
+  async resume() { const s = await resolve(rest[0]); console.log(`cd ${s.cwd} && claude --resume ${s.id}`); },
+  help() {
+    console.log(`${bold('devhub')} — manage all Claude Code sessions (portal: ${URL_})
+
+  ${bold('status')}                         overview: sessions, live, tokens, disk, projects
+  ${bold('ls')} [filter] [--live] [--all] [-n N]   list sessions (newest first)
+  ${bold('show')} <session> [-n N] [--tools]  details + last N messages
+  ${bold('ps')}                             running Claude processes
+  ${bold('stop')} <pid|session> [--force]   stop a running Claude process
+  ${bold('send')} <session> "message"       continue an idle session headlessly (streams reply)
+  ${bold('run')} "prompt" [--cwd DIR] [--name N]   start a new headless session
+  ${bold('jobs')} | ${bold('job')} <n> | ${bold('kill')} <n>        portal jobs: list / watch output / stop
+  ${bold('search')} <text>                  full-text search in all transcripts
+  ${bold('rename')} <session> "title"       set a session title
+  ${bold('archive')} <session>              hide session (restorable)
+  ${bold('archived')} | ${bold('restore')} <s> | ${bold('delete')} <s>   manage the archive
+  ${bold('resume')} <session>               print the command to resume it in a terminal
+  ${bold('me')}                             who am I, which folders I can manage
+  ${bold('servers')}                        servers you can manage; add ${bold('--server NAME')} to any command
+
+  ${dim('Admin only:')}
+  ${bold('users')}                          list developers
+  ${bold('user add')} <name> --folders /a,/b [--modes default,plan]   create developer (prints password + token)
+  ${bold('user set')} <name> --folders /a,/b [--modes …]              change assigned folders / modes
+  ${bold('user password|token|disable|enable|rm')} <name>
+  ${bold('log')} [user] [-n N]                activity log
+  ${bold('server add')} <name> | ${bold('server url')} <name> <url> | ${bold('server rm')} <name>   connect other servers
+
+  <session> = first characters of the id, or a word from its title.
+  send/run options: --mode default|acceptEdits|auto|plan  --model NAME  --no-follow
+  Any list command: --json.  Confirmations: -y to skip.`);
+  },
+};
+cmds.list = cmds.ls; cmds.live = () => { fl.live = true; fl.all = true; return cmds.ls(); }; cmds.ov = cmds.status;
+(cmds[cmd] || (() => die(`Unknown command “${cmd}”. Run: devhub help`)))().catch(e => die(e.message));

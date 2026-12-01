@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>TT DevHub — Claude Code on every server, from one browser tab</title>
+<meta name="description" content="Self-hosted workspace for Claude Code: chat with Claude on all your servers from desktop or phone, with voice, approvals, team roles and live monitoring.">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="theme-color" content="#faf9f5">
+<link rel="canonical" href="https://tt-devhub.wpconnect.in/about">
+<link rel="icon" href="/favicon-32.png?v=2" sizes="32x32"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
+<link rel="preload" as="image" href="/landing-img/chat.webp" fetchpriority="high">
+<meta property="og:type" content="website"><meta property="og:site_name" content="TT DevHub">
+<meta property="og:title" content="TT DevHub — Claude Code on every server, from one browser tab">
+<meta property="og:description" content="Chat, voice, approvals, team usage, live monitoring and daily AI summaries — one secure workspace for your whole dev team.">
+<meta property="og:url" content="https://tt-devhub.wpconnect.in/about">
+<meta property="og:image" content="https://tt-devhub.wpconnect.in/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="TT DevHub: chatting with Claude Code, with an approval card for a deploy">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://tt-devhub.wpconnect.in/og.png">
+<meta name="twitter:title" content="TT DevHub — Claude Code on every server, from one browser tab">
+<meta name="twitter:description" content="One secure workspace for your dev team: chat, voice, approvals, team usage, monitoring and daily AI summaries.">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+ {"@type":"SoftwareApplication","name":"TT DevHub","applicationCategory":"DeveloperApplication","operatingSystem":"Web, iOS, Android (installable web app)",
+  "url":"https://tt-devhub.wpconnect.in/about","image":"https://tt-devhub.wpconnect.in/landing-img/chat.webp",
+  "screenshot":["https://tt-devhub.wpconnect.in/landing-img/chat.webp","https://tt-devhub.wpconnect.in/landing-img/digest.webp","https://tt-devhub.wpconnect.in/landing-img/apps.webp"],
+  "description":"A secure workspace that brings Claude Code to all of your servers: chat and voice from desktop or phone, approvals, team usage, live monitoring and daily AI summaries.",
+  "featureList":["Chat with Claude Code from desktop or phone","All servers in one place","Voice in Gujarati, Hindi and English","Images and documents in chat","Approvals before risky actions","Team roles and project access","Feature requests with AI review","Daily AI summary with prompt coaching","Live website and app monitoring","Automatic balancing across Claude plans"]},
+ {"@type":"FAQPage","mainEntity":[
+  {"@type":"Question","name":"What is TT DevHub?","acceptedAnswer":{"@type":"Answer","text":"A secure workspace that brings Claude Code to all of your servers and lets your whole team use it from a browser or phone — with chat, voice, files, approvals, monitoring and reports."}},
+  {"@type":"Question","name":"Does my code leave my servers?","acceptedAnswer":{"@type":"Answer","text":"No. Claude Code works on your own servers, right next to your code. DevHub shows the conversation and the controls."}},
+  {"@type":"Question","name":"Do I need an API key?","acceptedAnswer":{"@type":"Answer","text":"No. DevHub works with your Claude subscription and balances work across your plans automatically."}},
+  {"@type":"Question","name":"Can each developer see only their own projects?","acceptedAnswer":{"@type":"Answer","text":"Yes. The admin decides who can use which servers and projects, and how much freedom Claude gets for each person. Every action is recorded."}},
+  {"@type":"Question","name":"Does it work on a phone?","acceptedAnswer":{"@type":"Answer","text":"Yes. It installs like an app on iPhone and Android, with notifications, hold-to-talk voice and a chat made for small screens."}}]}
+]}
+</script>
+<style>
+:root{--bg:#faf9f5;--bg2:#f3f1ea;--card:#fff;--ink:#1f1e1d;--mute:#5f5d56;--dim:#8e8b82;--line:#e6e2d6;--line2:#d9d4c5;--acc:#c96442;--acc2:#b35a3a;--acc-bg:rgba(201,100,66,.1);
+  --ok:#2f8a57;--ok-bg:rgba(47,138,87,.1);--blue:#2f6fde;--blue-bg:rgba(47,111,222,.09);--shadow:0 30px 80px rgba(60,50,30,.14),0 8px 24px rgba(60,50,30,.06);--r:20px}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:var(--acc2);text-decoration:none}a:hover{text-decoration:underline}
+img{max-width:100%;height:auto;display:block}
+.wrap{max-width:1200px;margin:0 auto;padding:0 24px}
+/* nav */
+.nav{position:sticky;top:0;z-index:30;background:rgba(250,249,245,.85);backdrop-filter:blur(12px);border-bottom:1px solid transparent;transition:border-color .2s}
+.nav.sc{border-color:var(--line)}.nav .wrap{display:flex;align-items:center;gap:22px;height:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:780;font-size:17px;color:var(--ink)!important;text-decoration:none!important}.brand img{width:32px;height:32px;border-radius:9px}
+.nav nav{margin-left:auto}.nav ul{display:flex;gap:22px;list-style:none;margin:0;padding:0}.nav ul a{color:var(--mute);font-size:14.5px}.nav ul a:hover{color:var(--ink);text-decoration:none}
+.btn{display:inline-flex;align-items:center;gap:8px;border-radius:12px;padding:12px 20px;font-weight:650;font-size:15px;border:1px solid var(--line2);background:var(--card);color:var(--ink)!important;text-decoration:none!important;transition:transform .15s,box-shadow .15s;cursor:pointer}
+.btn:hover{transform:translateY(-1px);box-shadow:0 8px 24px rgba(60,50,30,.1)}.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff!important;box-shadow:0 10px 26px rgba(201,100,66,.32)}.btn.sm{padding:8px 15px;font-size:14px}
+@media(max-width:900px){.nav ul{display:none}}
+/* hero */
+.hero{padding:54px 0 0;position:relative;text-align:center;overflow:hidden}
+.hero:before{content:"";position:absolute;left:50%;top:-260px;width:1300px;height:900px;transform:translateX(-50%);background:radial-gradient(closest-side,rgba(201,100,66,.15),transparent 70%);pointer-events:none}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line2);background:var(--card);border-radius:999px;padding:5px 14px 5px 6px;font-size:13.5px;color:var(--mute);position:relative}
+.eyebrow b{background:var(--acc-bg);color:var(--acc2);border-radius:999px;padding:2px 9px;font-size:12px}
+h1{text-wrap:balance;font-size:clamp(36px,5.4vw,66px);line-height:1.02;letter-spacing:-.04em;margin:20px auto 20px;font-weight:850;max-width:980px;position:relative}
+h1 em{font-style:normal;padding-right:.06em;background:linear-gradient(120deg,#d97757,#b5583a 60%,#8f3f26);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:clamp(17px,1.6vw,20px);color:var(--mute);max-width:720px;margin:0 auto 30px;position:relative}
+.cta{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;position:relative}
+.proof{display:flex;gap:24px;flex-wrap:wrap;justify-content:center;margin:26px 0 0;color:var(--mute);font-size:14px;position:relative}.proof span{display:flex;align-items:center;gap:7px}.proof i{width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.stage{position:relative;max-width:1180px;margin:44px auto 0;padding:0 24px}
+.browser{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;position:relative}
+.browser .bar{display:flex;align-items:center;gap:7px;padding:11px 14px;border-bottom:1px solid var(--line);background:var(--bg2)}
+.browser .bar i{width:11px;height:11px;border-radius:50%}.browser .bar i:nth-child(1){background:#ec6a5e}.browser .bar i:nth-child(2){background:#f4bf4f}.browser .bar i:nth-child(3){background:#61c554}
+.browser .bar span{margin:0 auto;font-size:12.5px;color:var(--dim);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:3px 40px}
+.browser img{width:100%}
+.stage .browser{transform:perspective(2200px) rotateX(5deg);transform-origin:50% 0;transition:transform .8s ease}.stage.flat .browser{transform:none}
+.phone{width:240px;border-radius:38px;background:#1f1e1d;padding:9px;box-shadow:0 40px 80px rgba(30,25,15,.28)}
+.phone img{border-radius:30px}
+.stage .phone{position:absolute;right:-6px;bottom:-60px;width:230px}
+.float{position:absolute;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;font-size:13.5px;box-shadow:0 14px 34px rgba(60,50,30,.14);display:flex;gap:10px;align-items:center;text-align:left;animation:bob 5s ease-in-out infinite}
+.float b{display:block;font-size:13.5px}.float small{color:var(--dim);font-size:12px}.float .ic{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;font-size:16px;flex:none}
+.f1{left:-10px;top:38%;animation-delay:-1s}.f2{left:6%;bottom:-34px;animation-delay:-2.5s}
+@keyframes bob{50%{transform:translateY(-8px)}}
+@media(max-width:900px){.stage .phone{width:150px;right:8px;bottom:-30px;border-radius:26px;padding:6px}.stage .phone img{border-radius:21px}.float{display:none}.stage .browser{transform:none}}
+/* trust */
+.trust{padding:110px 0 30px;text-align:center}.trust p{color:var(--dim);font-size:13px;letter-spacing:.1em;text-transform:uppercase;margin:0 0 18px}
+.chips{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}.chips span{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:8px 15px;font-size:14px;color:var(--mute)}
+/* sections */
+section{padding:90px 0}.sh{max-width:760px;margin:0 auto 46px;text-align:center}
+.kicker{color:var(--acc2);font-weight:750;font-size:13px;letter-spacing:.12em;text-transform:uppercase}
+h2{text-wrap:balance;font-size:clamp(30px,4vw,48px);line-height:1.08;letter-spacing:-.03em;margin:10px 0 16px;font-weight:820}
+.sh p{color:var(--mute);font-size:18.5px;margin:0}
+h3{font-size:clamp(24px,2.6vw,32px);letter-spacing:-.025em;margin:0 0 12px;line-height:1.15;font-weight:800}
+/* tour */
+.tour{background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.tabs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:0 auto 28px}
+.tab{border:1px solid var(--line2);background:var(--card);border-radius:999px;padding:9px 16px;font:600 14.5px/1 inherit;color:var(--mute);cursor:pointer;position:relative;overflow:hidden}
+.tab.on{color:#fff;background:var(--acc);border-color:var(--acc)}.tab .pr{position:absolute;left:0;bottom:0;height:3px;background:rgba(255,255,255,.7);width:0}
+.tab.on .pr{animation:pr 6s linear forwards}.tour.paused .tab.on .pr{animation-play-state:paused}@keyframes pr{to{width:100%}}
+.tview{display:grid;grid-template-columns:1fr 2.1fr;gap:34px;align-items:center}
+.tcap h3{font-size:26px}.tcap p{color:var(--mute);margin:0 0 14px}.tcap ul{margin:0;padding:0;list-style:none}.tcap li{padding:5px 0 5px 26px;position:relative;font-size:15px}
+.tcap li:before{content:"✓";position:absolute;left:2px;color:var(--ok);font-weight:800}
+.tshot{position:relative}.tshot .browser img{aspect-ratio:16/10;object-fit:cover;object-position:top}
+.fade{animation:fade .45s ease}@keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(max-width:900px){.tview{grid-template-columns:1fr}.tcap{order:2}}
+/* feature rows */
+.feat{display:grid;grid-template-columns:1fr 1.45fr;gap:60px;align-items:center;padding:56px 0}
+.feat.rev{grid-template-columns:1.45fr 1fr}.feat.rev .txt{order:2}.feat .num{font:700 13px ui-monospace,Menlo,monospace;color:var(--acc2);background:var(--acc-bg);border-radius:8px;padding:4px 9px;display:inline-block;margin-bottom:14px}
+.feat p{color:var(--mute);margin:0 0 16px;font-size:17px}.feat ul{margin:0;padding:0;list-style:none}.feat li{padding:6px 0 6px 28px;position:relative}
+.feat li:before{content:"";position:absolute;left:4px;top:14px;width:11px;height:11px;border-radius:4px;background:var(--acc)}
+.quote{margin-top:18px;border-left:3px solid var(--acc);padding:6px 0 6px 14px;color:var(--mute);font-style:italic}
+@media(max-width:960px){.feat,.feat.rev{grid-template-columns:1fr;gap:28px;padding:36px 0}.feat.rev .txt{order:0}}
+.shot{border-radius:16px;border:1px solid var(--line);box-shadow:var(--shadow);overflow:hidden;background:var(--card);cursor:zoom-in;position:relative}
+.shot img{width:100%}.shot.crop img{aspect-ratio:var(--ar,16/10);object-fit:cover;object-position:var(--op,top)}
+.shot:after{content:"⤢ Zoom";position:absolute;right:12px;top:12px;font-size:12px;background:rgba(31,30,29,.7);color:#fff;border-radius:8px;padding:3px 9px;opacity:0;transition:opacity .2s}.shot:hover:after{opacity:1}
+.stack2{display:flex;flex-direction:column;gap:18px}
+.feat.mob{grid-template-columns:1.1fr 1fr}.phones{display:flex;gap:22px;justify-content:center;align-items:flex-end;flex-wrap:nowrap}.phones .phone{width:220px}
+.phones .phone:nth-child(2){transform:translateY(-34px)}.phones figure{margin:0;text-align:center}.phones figcaption{margin-top:14px;font-size:14.5px;color:var(--mute)}
+@media(max-width:960px){.feat.mob{grid-template-columns:1fr}}@media(max-width:820px){.phones{gap:12px}.phones .phone{width:46vw;max-width:200px;border-radius:28px;padding:6px}.phones .phone img{border-radius:23px}.phones .phone:nth-child(2){transform:none}}
+/* numbers */
+.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.nums div{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:24px;text-align:center}.nums b{display:block;font-size:40px;letter-spacing:-.03em;line-height:1.1;color:var(--acc2)}.nums span{color:var(--mute);font-size:14.5px}
+@media(max-width:820px){.nums{grid-template-columns:1fr 1fr}}
+/* how */
+.how{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;counter-reset:s}
+.how div{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:26px}.how div:before{counter-increment:s;content:counter(s);width:36px;height:36px;border-radius:50%;background:var(--acc);color:#fff;font-weight:800;display:grid;place-items:center;margin-bottom:14px}
+.how b{display:block;font-size:18px;margin-bottom:6px}.how p{margin:0;color:var(--mute)}
+@media(max-width:820px){.how{grid-template-columns:1fr}}
+/* why */
+.why{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.why div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}.why b{display:block;font-size:16px;margin-bottom:4px}.why span{color:var(--mute);font-size:14.5px}
+@media(max-width:960px){.why{grid-template-columns:1fr 1fr}}@media(max-width:520px){.why{grid-template-columns:1fr}}
+/* roles */
+.roles{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.role{border-radius:20px;padding:26px;border:1px solid var(--line);background:var(--card)}.role .tag{display:inline-block;font-size:12px;font-weight:750;border-radius:999px;padding:3px 11px;margin-bottom:10px}
+.role h4{font-size:20px;margin:0 0 6px}.role ul{margin:10px 0 0;padding-left:18px;color:var(--mute);font-size:15px}.role li{margin:5px 0}
+@media(max-width:900px){.roles{grid-template-columns:1fr}}
+/* security */
+.band{background:radial-gradient(700px 300px at 0% 0%,rgba(201,100,66,.14),transparent),linear-gradient(135deg,#fff7f2,#f6ebe2);border:1px solid #ecd9cc;border-radius:28px;padding:46px;display:grid;grid-template-columns:1fr 1.1fr;gap:40px;align-items:center}
+.band p{color:var(--mute)}.band ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.band li{background:#fff;border:1px solid #ecd9cc;border-radius:14px;padding:12px 14px;font-size:14px;color:var(--mute)}.band li b{display:block;color:var(--ink);margin-bottom:2px}
+@media(max-width:900px){.band{grid-template-columns:1fr;padding:28px}.band ul{grid-template-columns:1fr}}
+/* faq */
+.faq{max-width:820px;margin:0 auto}details.q{border:1px solid var(--line);border-radius:16px;background:var(--card);padding:0 20px;margin-bottom:10px}
+details.q summary{cursor:pointer;list-style:none;padding:18px 0;font-weight:650;font-size:17px;display:flex;justify-content:space-between;gap:10px}details.q summary::-webkit-details-marker{display:none}
+details.q summary:after{content:"+";color:var(--acc2);font-size:22px;line-height:1}details.q[open] summary:after{content:"–"}details.q p{margin:0 0 18px;color:var(--mute)}
+.final{text-align:center;border-radius:32px;padding:70px 24px;background:radial-gradient(800px 300px at 50% 0%,rgba(201,100,66,.18),transparent),var(--card);border:1px solid var(--line)}
+.final p{color:var(--mute);font-size:18.5px;max-width:640px;margin:0 auto 26px}
+footer{padding:40px 0 60px;color:var(--dim);font-size:13.5px}footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between;border-top:1px solid var(--line);padding-top:26px}
+/* lightbox */
+.lb{position:fixed;inset:0;z-index:50;background:rgba(31,30,29,.82);display:none;place-items:center;padding:24px;cursor:zoom-out}.lb.on{display:grid}.lb img{max-height:92vh;width:auto;max-width:96vw;border-radius:12px;box-shadow:0 30px 80px rgba(0,0,0,.4)}
+.reveal{opacity:0;transform:translateY(22px);transition:opacity .8s ease,transform .8s ease}.reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}.float{animation:none}.tab.on .pr{animation:none}}
+</style>
+</head>
+<body>
+<header class="nav" id="nav"><div class="wrap">
+ <a class="brand" href="/about" aria-label="TT DevHub home"><img src="/icon-192.png?v=2" alt="" width="32" height="32">TT DevHub</a>
+ <nav aria-label="Main"><ul><li><a href="#tour">Tour</a></li><li><a href="#features">Features</a></li><li><a href="#how">How it works</a></li><li><a href="#security">Security</a></li><li><a href="#faq">FAQ</a></li></ul></nav>
+ <a class="btn sm pri" href="/">Sign in</a>
+</div></header>
+
+<main>
+<!-- HERO -->
+<section class="hero" aria-labelledby="hero-title" style="padding-bottom:0">
+ <div class="wrap">
+  <span class="eyebrow"><b>New</b> Voice · files · daily AI summaries</span>
+  <h1 id="hero-title">Your whole dev team on <em>Claude&nbsp;Code</em> — in one tab.</h1>
+  <p class="lead">Developers chat with Claude on any of your servers — from a laptop or a phone. You approve what matters, watch every site live, and get a clear summary of what got built today.</p>
+  <div class="cta"><a class="btn pri" href="/">Open the portal →</a><a class="btn" href="#tour">Take the 1-minute tour</a></div>
+  <div class="proof"><span><i></i>Runs on your own servers</span><span><i></i>No API keys</span><span><i></i>iPhone &amp; Android app</span><span><i></i>Gujarati · Hindi · English</span></div>
+ </div>
+ <div class="stage" id="stage">
+  <div class="browser"><div class="bar"><i></i><i></i><i></i><span>devhub · Code</span></div>
+   <img src="/landing-img/chat.webp" width="2400" height="1500" alt="TT DevHub chat: Claude fixed a checkout rounding bug, shows a before/after table and asks permission before deploying to staging" fetchpriority="high" decoding="async"></div>
+  <div class="phone" aria-hidden="true"><img src="/landing-img/m-voice.webp" width="900" height="1948" alt="" loading="lazy" decoding="async"></div>
+  <div class="float f1" aria-hidden="true"><span class="ic" style="background:var(--acc-bg)">🔐</span><div><b>Approval needed</b><small>Deploy to staging · rahul</small></div></div>
+  <div class="float f2" aria-hidden="true"><span class="ic" style="background:var(--ok-bg)">✅</span><div><b>6 tests passed</b><small>shop-frontend · just now</small></div></div>
+ </div>
+</section>
+
+<div class="trust"><div class="wrap"><p>Made for teams that run</p>
+ <div class="chips"><span>🛒 E-commerce stores</span><span>🌐 Client websites</span><span>🧾 ERP &amp; billing</span><span>📱 Mobile back-ends</span><span>📈 SEO &amp; content sites</span><span>🧩 Any stack</span></div></div></div>
+
+<!-- TOUR -->
+<section id="tour" class="tour" aria-labelledby="tour-title">
+ <div class="wrap">
+  <div class="sh reveal"><span class="kicker">Take the tour</span><h2 id="tour-title">See exactly what your team gets</h2><p>Real screens from TT DevHub. Pick a tab — or let it play.</p></div>
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div class="tview" id="tview"></div>
+ </div>
+</section>
+
+<!-- FEATURES -->
+<section id="features" aria-labelledby="feat-title">
+ <div class="wrap">
+  <div class="sh reveal"><span class="kicker">Features</span><h2 id="feat-title">One workspace. Every part of the job.</h2><p>Each part solves one real problem your team has today.</p></div>
+
+  <article class="feat reveal">
+   <div class="txt"><span class="num">01 · Chat</span><h3>Talk to Claude like a senior teammate</h3>
+    <p>Describe the task in your own words. Claude reads the code, makes the change, runs the tests — and you see every step as it happens.</p>
+    <ul><li>Every file read, edit and command shown as a clean card</li><li>Tables, code and results that are easy to scan</li><li>Pick up a session started in VS Code or a terminal</li><li>Send follow-ups while Claude is still working</li></ul>
+    <div class="quote">“Checkout page par total khotu aave che — fix karo ane tests chalavo.” — that is a complete instruction here.</div></div>
+   <div class="shot" data-zoom><img src="/landing-img/chat.webp" width="2400" height="1500" alt="Claude Code chat in TT DevHub with tool steps, a results table and an approval card" loading="lazy" decoding="async"></div>
+  </article>
+
+  <article class="feat rev reveal mob">
+   <div class="txt"><span class="num">02 · Mobile</span><h3>The whole dev team in your pocket</h3>
+    <p>Not a “view only” app. Start tasks, answer Claude, approve deploys and check sites from your phone. Hold the mic and speak — your words appear as you talk.</p>
+    <ul><li>Installs like a native app on iPhone and Android</li><li>Hold-to-talk voice in Gujarati, Hindi or English</li><li>Attach screenshots, PDFs and any file</li><li>Notifications when Claude finishes or needs you</li></ul></div>
+   <div class="phones" aria-label="TT DevHub on a phone">
+    <figure><div class="phone"><img src="/landing-img/m-list.webp" width="900" height="1948" alt="Session list on a phone with server chips and the last reply of each session" loading="lazy" decoding="async"></div><figcaption>All sessions</figcaption></figure>
+    <figure><div class="phone"><img src="/landing-img/m-voice.webp" width="900" height="1948" alt="Voice typing on a phone: the spoken words appear live" loading="lazy" decoding="async"></div><figcaption>Speak your task</figcaption></figure>
+   </div>
+  </article>
+
+  <article class="feat reveal">
+   <div class="txt"><span class="num">03 · Control</span><h3>Nothing risky happens without a “yes”</h3>
+    <p>You decide how much freedom Claude gets for each person — from “plan only” to fully automatic. When Claude wants to run a command or touch production, it asks first, and you see exactly what it will do.</p>
+    <ul><li>Allow once, allow for the session, or deny</li><li>Juniors’ requests can go to an admin instead</li><li>Every prompt and action recorded by person</li></ul></div>
+   <div class="shot crop" style="--ar:16/8.2;--op:60% 100%" data-zoom data-full="/landing-img/chat.webp"><img src="/landing-img/chat.webp" width="2400" height="1500" alt="Approval card: Claude asks before running a deploy command" loading="lazy" decoding="async"></div>
+  </article>
+
+  <article class="feat rev reveal">
+   <div class="txt"><span class="num">04 · Daily summary</span><h3>Know what got done — without asking anyone</h3>
+    <p>Every evening each person gets a short summary of their day with Claude: what was shipped, what still needs attention — and coaching on how to write better instructions, using their own words.</p>
+    <ul><li>Highlights and follow-ups in plain language</li><li>“You wrote” → “Better” examples, ready to copy</li><li>A prompt score that improves week after week</li></ul></div>
+   <div class="shot" data-zoom><img src="/landing-img/digest.webp" width="2000" height="945" alt="Daily summary with highlights, follow-ups and prompt coaching" loading="lazy" decoding="async"></div>
+  </article>
+
+  <article class="feat reveal">
+   <div class="txt"><span class="num">05 · Team</span><h3>See how your team really uses AI</h3>
+    <p>Prompts per person and per day, active days, which servers and projects — and which models do the work. Spot who needs help and where AI saves the most time.</p>
+    <ul><li>Usage across all servers in one view</li><li>Daily trend per team member</li><li>Model mix and busiest projects</li></ul></div>
+   <div class="stack2"><div class="shot" data-zoom><img src="/landing-img/team.webp" width="2200" height="904" alt="Team usage table with prompts, active days and a daily chart per member" loading="lazy" decoding="async"></div>
+    <div class="shot" data-zoom><img src="/landing-img/usage.webp" width="2200" height="598" alt="Output tokens per day by model" loading="lazy" decoding="async"></div></div>
+  </article>
+
+  <article class="feat rev reveal">
+   <div class="txt"><span class="num">06 · Requests</span><h3>Ideas become features — with an AI reviewer</h3>
+    <p>Anyone can ask for a fix or a feature. Claude reviews it first, asks the missing questions with examples, and picks the right project. You approve with one click; Claude builds it; the person who asked is told when it is done.</p>
+    <ul><li>No more half-written tickets</li><li>Clear status: waiting, ready, in progress, done</li><li>Votes show what the team needs most</li></ul></div>
+   <div class="shot crop" style="--ar:16/8" data-zoom data-full="/landing-img/requests.webp"><img src="/landing-img/requests.webp" width="2400" height="1500" alt="Requests list with AI review status" loading="lazy" decoding="async"></div>
+  </article>
+
+  <article class="feat reveal">
+   <div class="txt"><span class="num">07 · Monitoring</span><h3>Every website and app, watched around the clock</h3>
+    <p>DevHub finds the sites and apps on each server by itself and checks them every minute — uptime, speed, CPU, memory, disk and SSL. When something breaks, you know first.</p>
+    <ul><li>Never says “live” for a site that is down</li><li>Restart, stop or read logs from the same screen</li><li>Alerts on your phone</li></ul></div>
+   <div class="shot crop" style="--ar:16/10" data-zoom data-full="/landing-img/apps.webp"><img src="/landing-img/apps.webp" width="2400" height="1500" alt="Apps and sites monitor across five servers with uptime and events" loading="lazy" decoding="async"></div>
+  </article>
+
+  <article class="feat rev reveal">
+   <div class="txt"><span class="num">08 · Always on</span><h3>Work never stops because a plan is busy</h3>
+    <p>Connect more than one Claude plan in a few clicks. DevHub watches how much of each is used and moves new work to the next one before a limit is reached. A task that does hit a limit carries on by itself.</p>
+    <ul><li>Usage of every plan, on every server</li><li>Switch point you control (default 98%)</li><li>Nobody switches anything by hand</li></ul></div>
+   <div class="shot crop" style="--ar:16/9" data-zoom data-full="/landing-img/accounts.webp"><img src="/landing-img/accounts.webp" width="2400" height="1500" alt="Claude plans per server with usage bars and automatic switching" loading="lazy" decoding="async"></div>
+  </article>
+ </div>
+</section>
+
+<!-- NUMBERS -->
+<section style="padding-top:20px" aria-label="At a glance">
+ <div class="wrap"><div class="nums reveal">
+  <div><b>1 tab</b><span>for every server and project</span></div><div><b>3</b><span>languages for voice — Gujarati, Hindi, English</span></div>
+  <div><b>60 s</b><span>between checks of every site</span></div><div><b>0</b><span>API keys or firewall changes</span></div>
+ </div></div>
+</section>
+
+<!-- HOW -->
+<section id="how" style="background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)" aria-labelledby="how-title">
+ <div class="wrap">
+  <div class="sh reveal"><span class="kicker">How it works</span><h2 id="how-title">Live in a day. No new infrastructure.</h2><p>Your servers keep running exactly as they do today.</p></div>
+  <div class="how">
+   <div class="reveal"><b>Connect your servers</b><p>A guided, one-time step from the admin panel. No firewall changes.</p></div>
+   <div class="reveal"><b>Invite your team</b><p>Give each person the servers, projects and level of freedom they need.</p></div>
+   <div class="reveal"><b>Work — and stay in control</b><p>People talk to Claude, Claude does the work, you approve what matters. From anywhere.</p></div>
+  </div>
+ </div>
+</section>
+
+<!-- WHY -->
+<section aria-labelledby="why-title">
+ <div class="wrap">
+  <div class="sh reveal"><span class="kicker">Why companies choose it</span><h2 id="why-title">Built for agencies and product teams that ship every day</h2></div>
+  <div class="why">
+   <div class="reveal"><b>⚡ Faster delivery</b><span>Fixes and features done in minutes, from anywhere</span></div>
+   <div class="reveal"><b>🛡️ Accountability</b><span>Approvals and a full record of every action</span></div>
+   <div class="reveal"><b>🏢 Your servers</b><span>Code and data stay where they are today</span></div>
+   <div class="reveal"><b>📱 Mobile-first</b><span>Real work from a phone, not just alerts</span></div>
+   <div class="reveal"><b>🗣️ Your language</b><span>Gujarati, Hindi and English — typed or spoken</span></div>
+   <div class="reveal"><b>📊 Visible productivity</b><span>Daily summaries and usage per person</span></div>
+   <div class="reveal"><b>🔁 No downtime</b><span>Work continues when one plan is busy</span></div>
+   <div class="reveal"><b>🧑‍🏫 Better every week</b><span>Personal prompt coaching for every engineer</span></div>
+  </div>
+ </div>
+</section>
+
+<!-- ROLES -->
+<section style="padding-top:10px" aria-labelledby="roles-title">
+ <div class="wrap">
+  <div class="sh reveal"><span class="kicker">For the whole team</span><h2 id="roles-title">One portal, three kinds of people</h2></div>
+  <div class="roles">
+   <div class="role reveal"><span class="tag" style="background:var(--acc-bg);color:var(--acc2)">Admin</span><h4>Full control, zero chasing</h4><ul><li>Add servers in a guided step</li><li>Decide who can do what, where</li><li>Approve requests and risky actions</li><li>Team usage, sign-ins and history</li></ul></div>
+   <div class="role reveal"><span class="tag" style="background:var(--blue-bg);color:var(--blue)">Developer</span><h4>Claude on your projects</h4><ul><li>Chat, voice and files on your servers</li><li>Continue sessions from VS Code</li><li>Ask for features and get updates</li><li>Daily summary and prompt tips</li></ul></div>
+   <div class="role reveal"><span class="tag" style="background:var(--ok-bg);color:#1f7a45">Marketing</span><h4>A safe writing assistant</h4><ul><li>Private workspace, no code access</li><li>Templates for SEO, blogs and captions</li><li>Web research built in</li><li>Nothing to install</li></ul></div>
+  </div>
+ </div>
+</section>
+
+<!-- SECURITY -->
+<section id="security" style="padding-top:20px" aria-labelledby="sec-title">
+ <div class="wrap"><div class="band reveal">
+  <div><span class="kicker">Security</span><h2 id="sec-title">Your code never leaves your servers</h2><p>Claude Code works on your own machines, right next to your code. DevHub shows the conversation and the controls — and records every action, so you always know who did what.</p></div>
+  <ul><li><b>Scoped access</b>Each person sees only their projects.</li><li><b>Approvals</b>Risky actions wait for a human “yes”.</li><li><b>Full history</b>Every prompt, change and sign-in.</li>
+   <li><b>Login watch</b>New devices and off-hours sign-ins flagged.</li><li><b>No API keys</b>Credentials are never shown again.</li><li><b>No firewall changes</b>Servers stay closed to the internet.</li></ul>
+ </div></div>
+</section>
+
+<!-- FAQ -->
+<section id="faq" aria-labelledby="faq-title">
+ <div class="wrap">
+  <div class="sh reveal"><span class="kicker">FAQ</span><h2 id="faq-title">Questions tech leads ask first</h2></div>
+  <div class="faq">
+   <details class="q"><summary>What is TT DevHub, in one line?</summary><p>A secure workspace that brings Claude Code to all of your servers and lets your whole team use it from a browser or phone — with chat, voice, files, approvals, monitoring and reports.</p></details>
+   <details class="q"><summary>Does my code leave my servers?</summary><p>No. Claude Code works on your own servers, right next to your code. DevHub shows the conversation and the controls.</p></details>
+   <details class="q"><summary>Do I need an API key?</summary><p>No. DevHub works with your Claude subscription and balances work across your plans automatically.</p></details>
+   <details class="q"><summary>Can I keep using VS Code or the terminal?</summary><p>Yes. Start in a terminal and continue on your phone, or the other way round.</p></details>
+   <details class="q"><summary>Can each developer see only their own projects?</summary><p>Yes. The admin decides who can use which servers and projects, and how much freedom Claude gets for each person. Every action is recorded.</p></details>
+   <details class="q"><summary>Does it work on a phone?</summary><p>Yes. It installs like an app on iPhone and Android, with notifications, hold-to-talk voice and a chat made for small screens.</p></details>
+  </div>
+ </div>
+</section>
+
+<section style="padding-top:10px" aria-labelledby="cta-title">
+ <div class="wrap"><div class="final reveal"><h2 id="cta-title">Give every server an AI developer — and keep the steering wheel.</h2>
+  <p>Sign in to start a session, or ask your admin for access.</p><div class="cta"><a class="btn pri" href="/">Open TT DevHub →</a><a class="btn" href="#tour">Replay the tour</a></div></div></div>
+</section>
+</main>
+
+<footer><div class="wrap"><span>© <span id="yr">2026</span> TT DevHub · A secure workspace for Claude Code</span><span>Screens show sample data. Claude and Claude Code are trademarks of Anthropic; TT DevHub is an independent product that uses the official Claude Code.</span></div></footer>
+<div class="lb" id="lb" role="dialog" aria-label="Screenshot"><img alt=""></div>
+
+<script>
+document.getElementById('yr').textContent=new Date().getFullYear();
+const nav=document.getElementById('nav'),stage=document.getElementById('stage');
+addEventListener('scroll',()=>{nav.classList.toggle('sc',scrollY>8);stage.classList.toggle('flat',scrollY>120)},{passive:true});
+const io='IntersectionObserver' in window?new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{rootMargin:'0px 0px -8% 0px'}):null;
+document.querySelectorAll('.reveal').forEach(el=>io?io.observe(el):el.classList.add('in'));
+// tour
+const T=[
+ ['💬 Chat','chat','Claude does the work — you see every step','Ask in plain words. Claude reads the code, edits it, runs the tests and shows the result.',['Each step as a clear card','Before / after results','Asks before anything risky']],
+ ['📱 Phone','m-voice','Speak the task, from anywhere','Hold the mic and talk in Gujarati, Hindi or English. The words appear as you speak.',['Installable app','Voice and attachments','Notifications']],
+ ['✨ Summary','digest','A daily report nobody has to write','What was shipped, what is pending, and how to prompt better — every evening.',['Highlights and follow-ups','Prompt coaching','Prompt score']],
+ ['👥 Team','team','Who uses AI, how much, and where','Prompts, active days, servers and projects for every team member.',['All servers together','Daily trend','Click for full history']],
+ ['✅ Requests','requests','From idea to shipped feature','Claude reviews each request, asks the right questions, then builds it after approval.',['AI review','One-click approve','Requester is notified']],
+ ['📈 Monitor','apps','Every site and app, every minute','Uptime, speed and server health across all your servers, with events and alerts.',['Auto-discovery','Down alerts','Restart from here']],
+];
+const tabs=document.getElementById('tabs'),view=document.getElementById('tview'),tour=document.getElementById('tour');let cur=0,timer=null,paused=false;
+const show=(i,user)=>{cur=i;[...tabs.children].forEach((b,k)=>{b.classList.toggle('on',k===i);b.setAttribute('aria-selected',k===i);const p=b.querySelector('.pr');p.style.animation='none';void p.offsetWidth;p.style.animation=''});
+ const [,img,h,p,li]=T[i],ph=img.startsWith('m-');
+ view.innerHTML=`<div class="tcap fade"><h3>${h}</h3><p>${p}</p><ul>${li.map(x=>`<li>${x}</li>`).join('')}</ul><p style="margin-top:16px"><a href="#features">See all features →</a></p></div>
+  <div class="tshot fade">${ph?`<div style="display:flex;justify-content:center"><div class="phone" style="width:260px"><img src="/landing-img/${img}.webp" width="900" height="1948" alt="${h}" decoding="async"></div></div>`:`<div class="browser"><div class="bar"><i></i><i></i><i></i><span>devhub</span></div><img src="/landing-img/${img}.webp" alt="${h}" decoding="async"></div>`}</div>`;
+ clearTimeout(timer);if(!paused)timer=setTimeout(()=>show((cur+1)%T.length),6000)};
+T.forEach(([l],i)=>{const b=document.createElement('button');b.className='tab';b.setAttribute('role','tab');b.innerHTML=l+'<span class="pr"></span>';b.onclick=()=>{paused=true;tour.classList.add('paused');show(i,true)};tabs.append(b)});
+show(0);
+// only rotate while the tour is on screen
+if(io){new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting){clearTimeout(timer)}else if(!paused){show(cur)}}),{threshold:.3}).observe(tour)}
+// zoom
+const lb=document.getElementById('lb');document.addEventListener('click',e=>{const s=e.target.closest('[data-zoom]');if(s){lb.querySelector('img').src=s.dataset.full||s.querySelector('img').src;lb.classList.add('on');return}if(e.target.closest('#lb'))lb.classList.remove('on')});
+addEventListener('keydown',e=>{if(e.key==='Escape')lb.classList.remove('on')});
+</script>
+</body>
+</html>
