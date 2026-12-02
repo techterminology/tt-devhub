@@ -2291,11 +2291,13 @@ async function buildReport() {
   return { server: SERVER_NAME, host: os.hostname(), at: Date.now(), ...sw, mem: os.totalmem(), disk: apps.disk, uptime: os.uptime(), projects: list, services: extra, dead: apps.dead };
 }
 let reportJob = null, reportRes = null;
-route('GET', /^\/api\/apps\/report$/, async (req, m, url, u) => { // read-only; cached 5 min, built in the background
+const reportKick = () => { if (!reportJob) reportJob = buildReport().then(r => { reportRes = r; return r; }).catch(() => reportRes).finally(() => { reportJob = null; }); return reportJob; };
+setTimeout(reportKick, 15000).unref(); // ready before anyone opens the overview
+route('GET', /^\/api\/apps\/report$/, async (req, m, url, u) => { // read-only; shown at once from memory, refreshed in the background when older than 5 min
   requireAdmin(u);
-  if (reportRes && Date.now() - reportRes.at < 5 * 60e3 && !url.searchParams.get('fresh')) return reportRes;
-  if (!reportJob) reportJob = buildReport().then(r => { reportRes = r; return r; }).finally(() => { reportJob = null; });
-  return Promise.race([reportJob, sleep(20000).then(() => ({ pending: true }))]);
+  const fresh = url.searchParams.get('fresh');
+  if (reportRes && !fresh) { if (Date.now() - reportRes.at > 5 * 60e3) reportKick(); return reportRes; }
+  return Promise.race([reportKick(), sleep(20000).then(() => ({ pending: true }))]);
 });
 // Clean the "safe" list only. Fixed commands, no user input reaches a shell. Runs in the background (can take minutes); GET returns progress/result.
 const CLEAN_ITEMS = ['cache', 'dangling', 'vscode', 'journal', 'npm'];

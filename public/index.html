@@ -546,6 +546,8 @@ tr.aft td:first-child{box-shadow:inset 3px 0 0 var(--warn-ink)}
 .spark{vertical-align:middle;margin-right:6px}.spark path{fill:none;stroke:var(--vz-1);stroke-width:1.6;stroke-linejoin:round}.rt{display:inline-flex;align-items:center;white-space:nowrap}
 .apdot.warn{background:var(--warn-ink);box-shadow:0 0 0 3px var(--warn-bg)}
 .rp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:12px;align-items:start}@media(max-width:700px){.rp-grid{grid-template-columns:1fr}}
+.rp-tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}.rp-tiles>div{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card2);font-size:12px;color:var(--dim)}.rp-tiles b{display:block;font-size:22px;line-height:1.2;color:var(--ink)}.rp-tiles .ok b{color:var(--ok)}.rp-tiles .bad{border-color:#e8b4ad;background:#fdf1ef}.rp-tiles .bad b{color:var(--bad)}@media(max-width:700px){.rp-tiles{grid-template-columns:repeat(3,1fr)}}
+.rp-chip.click{cursor:pointer}.rp-chip.on{outline:2px solid var(--acc)}.rp-rows{display:flex;flex-direction:column;gap:6px}.rp-row{display:flex;align-items:center;gap:10px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;cursor:pointer;min-width:0}.rp-row:hover{background:var(--card2)}.rp-row.off{background:#fdf6f4}.rp-row .nm{flex:1;min-width:0;display:flex;flex-direction:column}.rp-row .nm b,.rp-row .nm span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rp-row .rp-chips{flex:none;max-width:45%;flex-wrap:nowrap;overflow:hidden}.rp-row .rp-chip{white-space:nowrap}.rp-logo.sm{width:32px;height:32px;font-size:14px;border-radius:8px}.rp-logo.sm img{width:22px;height:22px}
 .rp-card{display:flex;flex-direction:column;gap:10px;min-width:0}.rp-hd{display:flex;gap:12px;align-items:center;min-width:0}.rp-hd>div{flex:1;min-width:0}.rp-hd b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
 .rp-logo{flex:none;width:42px;height:42px;border-radius:10px;border:1px solid var(--line);background:var(--card2);display:grid;place-items:center;overflow:hidden;font-weight:700;font-size:18px;color:var(--acc)}.rp-logo img{width:30px;height:30px;object-fit:contain}
 .rp-chips{display:flex;flex-wrap:wrap;gap:5px}.rp-chip{font-size:11.5px;padding:2px 8px;border-radius:6px;background:var(--card2);border:1px solid var(--line);color:var(--ink)}.rp-chip.c0{background:var(--acc-bg,#eef3ff);border-color:transparent;font-weight:600}.rp-chip.c2{background:#f3efff;border-color:transparent}.rp-chip.c4{color:var(--mute)}
@@ -1293,7 +1295,7 @@ const fmtMem=b=>b==null?'—':b>=1e9?(b/1e9).toFixed(1)+' GB':b>=1e6?Math.round(
 const upT=t=>{if(!t)return'—';const s=(Date.now()-t)/1e3;return s<3600?Math.max(1,Math.round(s/60))+'m':s<86400?Math.round(s/3600)+'h':Math.round(s/86400)+'d'};
 async function apiOn(server,p,o={}){const r=await fetch(p+(server&&server!==ME.server?(p.includes('?')?'&':'?')+'server='+encodeURIComponent(server):''),{...o,headers:{'Content-Type':'application/json','X-Requested-With':'devhub'}});
   if(r.status===401){location.reload();throw new Error('signed out')}const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.statusText);return j}
-const AM={srv:localStorage.getItem('am-srv')||'*',tab:localStorage.getItem('am-tab')||'monitor',q:'',st:'all',data:{},mon:{},disk:{},clean:{},rep:{},sort:''};
+const AM={srv:localStorage.getItem('am-srv')||'*',tab:(localStorage.getItem('am-ov1')?localStorage.getItem('am-tab'):(localStorage.setItem('am-ov1','1'),localStorage.setItem('am-tab','report'),'report'))||'report',q:'',st:'all',data:{},mon:{},disk:{},clean:{},rep:{},sort:''};
 const dkB=v=>{const m=String(v||'0').match(/([\d.]+)\s*([kKMGT]?)B/);return m?+m[1]*({'':1,k:1e3,K:1e3,M:1e6,G:1e9,T:1e12}[m[2]]):0};
 const gb=b=>b>=1e9?(b/1e9).toFixed(1)+' GB':b>=1e6?Math.round(b/1e6)+' MB':Math.round(b/1e3)+' KB';
 const amDb=a=>/mysql|postgres|mariadb|redis|mongo|clickhouse|elastic/i.test((a.image||'')+' '+a.name);
@@ -1335,7 +1337,7 @@ V.apps=async()=>{if(!isAdm())return go('code');
     const {apps,sites}=list();const st=a=>AM.st==='all'||(AM.st==='on'?a.status==='online':a.status!=='online');
     const T={sites:sites.filter(s=>q(s.host+' '+(s.app?s.app.name:''))),apps:apps.filter(a=>amCat(a)==='apps'),db:apps.filter(a=>amCat(a)==='db'),tunnels:apps.filter(a=>amCat(a)==='tunnels'),system:apps.filter(a=>amCat(a)==='system'),
       problems:[...sites.filter(s=>!s.ok||s.warn),...apps.filter(amProblem)]};
-    const tabs=[['monitor','Monitor',''],['disk','Disk',''],['report','Report',''],['sites','Websites',T.sites.length],['apps','Apps',T.apps.length],['db','Databases',T.db.length],['tunnels','Tunnels',T.tunnels.length],['system','System',T.system.length],['problems','Problems',T.problems.length]];
+    const tabs=[['report','Overview',''],['monitor','Monitor',''],['disk','Disk',''],['sites','Websites',T.sites.length],['apps','Apps',T.apps.length],['db','Databases',T.db.length],['tunnels','Tunnels',T.tunnels.length],['system','System',T.system.length],['problems','Problems',T.problems.length]];
     let body='';
     if(AM.tab==='monitor'){body=monitorBody(one)}
     else if(AM.tab==='disk'){body=diskBody(one)}
@@ -1362,15 +1364,16 @@ V.apps=async()=>{if(!isAdm())return go('code');
         <span class="small dim" id="am-upd"></span><button class="btn sm" id="am-ref">${ic('undo','sm')}Refresh</button></div>
       ${one?health(AM.srv,d):''}
       <div class="am-tabs">${tabs.map(([k,l,c])=>`<button data-t="${k}" class="${AM.tab===k?'on':''} ${k==='problems'&&c?'warn':''}">${l}<span>${c}</span></button>`).join('')}</div>
-      <div class="am-tool" ${AM.tab==='monitor'||AM.tab==='disk'||(AM.tab==='report'&&!one)?'hidden':''}><input type="search" id="am-q" placeholder="Search name, domain, port, folder…" value="${esc(AM.q)}"><div class="lay-opt" style="margin:0" id="am-st">${[['all','All'],['on',AM.tab==='sites'?'Live':'Running'],['off',AM.tab==='sites'?'Down':'Stopped']].map(([v,l])=>`<button data-v="${v}" class="${AM.st===v?'on':''}">${l}</button>`).join('')}</div></div>${body}`;
+      <div class="am-tool" ${AM.tab==='monitor'||AM.tab==='disk'||false?'hidden':''}><input type="search" id="am-q" placeholder="Search name, domain, port, folder…" value="${esc(AM.q)}"><div class="lay-opt" style="margin:0" id="am-st">${[['all','All'],['on',AM.tab==='sites'?'Live':'Running'],['off',AM.tab==='sites'?'Down':'Stopped']].map(([v,l])=>`<button data-v="${v}" class="${AM.st===v?'on':''}">${l}</button>`).join('')}</div></div>${body}`;
     $('#am-upd').textContent='updated '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-    $('#am-ref').onclick=()=>loadAll();
+    $('#am-ref').onclick=()=>{loadAll();if(AM.tab==='report')for(const n of one?[AM.srv]:servers())loadRep(n,true)};
     $('#am-q').oninput=e=>{AM.q=e.target.value;const pos=e.target.selectionStart;draw();const i=$('#am-q');i.focus();i.setSelectionRange(pos,pos)};
     $('#am-main').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{AM.tab=b.dataset.t;localStorage.setItem('am-tab',AM.tab);draw()});
     $('#am-main').querySelectorAll('.am-tabs button[data-t="monitor"] span,.am-tabs button[data-t="disk"] span,.am-tabs button[data-t="report"] span').forEach(x=>x.remove());
     if(AM.tab==='disk'&&one&&!AM.disk[AM.srv])loadDisk(AM.srv);
     if(AM.tab==='report')for(const n of one?[AM.srv]:servers())if(!AM.rep[n]&&AM.data[n]&&!AM.data[n].error)loadRep(n);
     const rr=$('#rp-re');if(rr)rr.onclick=()=>loadRep(AM.srv,true);
+    $('#am-main').querySelectorAll('[data-tq]').forEach(el=>el.onclick=()=>{AM.q=AM.q===el.dataset.tq?'':el.dataset.tq;draw()});
     $('#am-main').querySelectorAll('[data-rm]').forEach(el=>el.onclick=e=>{if(e.target.closest('a'))return;const a=findApp(el.dataset.srv,el.dataset.k,el.dataset.id);if(!a)return toast('Not found any more — press Refresh');
       const b=e.target.closest('[data-act]');if(b)return doAct(a,b.dataset.act,b);openAppDetail(a)});
     const dr=$('#dk-re');if(dr)dr.onclick=()=>loadDisk(AM.srv,true);
@@ -1382,7 +1385,7 @@ V.apps=async()=>{if(!isAdm())return go('code');
     $('#am-main').querySelectorAll('tr[data-id]:not([data-host])').forEach(tr=>tr.onclick=e=>{const b=e.target.closest('[data-act]');const a=findApp(tr.dataset.srv,tr.dataset.k,tr.dataset.id);if(!a)return;
       if(b)return doAct(a,b.dataset.act,b);openAppDetail(a)});
     if(AM.tab==='monitor')drawMonCharts(one);
-    $('#am-main').querySelectorAll('[data-go-srv]').forEach(c=>c.onclick=()=>{AM.srv=c.dataset.goSrv;localStorage.setItem('am-srv',AM.srv);draw()})};
+    $('#am-main').querySelectorAll('[data-go-srv]').forEach(c=>c.onclick=()=>{AM.srv=c.dataset.goSrv;if(c.dataset.goQ)AM.q=c.dataset.goQ;localStorage.setItem('am-srv',AM.srv);draw()})};
   const monitorBody=one=>{const ns=one?[AM.srv]:servers();let up=0,warn=0,down=0,ms=[],ev=[];
     for(const n of ns){const m=AM.mon[n];if(!m)continue;for(const x of Object.values(m.sites)){if(x.state==='up')up++;else if(x.state==='warn')warn++;else if(x.state==='down')down++;if(x.ms!=null&&x.state!=='down')ms.push(x.ms)}ev.push(...m.events.map(e=>({...e,srv:n})))}
     ev.sort((a,b)=>b.ts-a.ts);const avg=ms.length?Math.round(ms.reduce((a,b)=>a+b,0)/ms.length):null;
@@ -1415,25 +1418,36 @@ V.apps=async()=>{if(!isAdm())return go('code');
   const loadDisk=async(n,fresh)=>{AM.disk[n]={pending:true};if(AM.tab==='disk')draw();
     for(let i=0;i<20;i++){try{const r=await apiOn(n,'/api/apps/disk'+(fresh&&i===0?'?fresh=1':''));if(!r.pending){AM.disk[n]=r;break}}catch(e){AM.disk[n]={error:e.message};break}await new Promise(r=>setTimeout(r,8000))}
     if(view==='apps'&&AM.tab==='disk')draw()};
-  const loadRep=async(n,fresh)=>{AM.rep[n]={pending:true};if(AM.tab==='report')draw();
-    for(let i=0;i<20;i++){try{const r=await apiOn(n,'/api/apps/report'+(fresh&&i===0?'?fresh=1':''));if(!r.pending){AM.rep[n]=r;break}}catch(e){AM.rep[n]={error:/404|not found/i.test(e.message)?'This server’s agent is older — it updates itself within a few minutes.':e.message};break}await new Promise(r=>setTimeout(r,5000))}
+  const loadRep=async(n,fresh)=>{if(!AM.rep[n]||AM.rep[n].error){AM.rep[n]={pending:true};if(AM.tab==='report')draw()}
+    for(let i=0;i<20;i++){try{const r=await apiOn(n,'/api/apps/report'+(fresh&&i===0?'?fresh=1':''));if(!r.pending){AM.rep[n]=r;break}}catch(e){if(AM.rep[n]&&AM.rep[n].projects)break;AM.rep[n]={error:/404|not found/i.test(e.message)?'This server’s agent is older — it updates itself within a few minutes.':e.message};break}await new Promise(r=>setTimeout(r,5000))}
     if(view==='apps'&&AM.tab==='report'&&!$('#drawer').classList.contains('on'))draw()};
   const RK=l=>/^(Next\.js|Nuxt|Medusa|NestJS|Express|Fastify|Koa|Hono|Remix|Astro|Django|Flask|FastAPI|Odoo|Laravel|Symfony|WordPress|n8n|Streamlit)/.test(l)?0:/^(PostgreSQL|MySQL|MariaDB|MongoDB|SQLite|Redis|Prisma|Drizzle|TypeORM|Sequelize|SQLAlchemy|MinIO)/.test(l)?2:/^(nginx|Docker|Dockerfile|Cloudflare|Caddy|Traefik|Monorepo)/.test(l)?4:1;
   const chips=st=>(st||[]).map(l=>`<span class="rp-chip c${RK(l)}">${esc(l)}</span>`).join('');
   const days=s=>s>=86400?Math.round(s/86400)+' days':Math.round(s/3600)+' h';
   const reportBody=one=>{
-    if(!one)return `<div class="mon-srv">${servers().map(n=>{const r=AM.rep[n],ok=r&&!r.pending&&!r.error;return `<div class="card click" data-go-srv="${esc(n)}"><div style="display:flex;align-items:center;gap:8px"><span class="apdot ${ok?'on':''}"></span><b>${esc(n)}</b><span style="flex:1"></span><span class="small dim">open ›</span></div>
-      <div class="small mute" style="margin-top:8px">${!r||r.pending?'Building report…':r.error?esc(r.error):`${esc(r.os)} · ${r.cores} cores · ${fmtMem(r.mem)} RAM`}</div>
-      ${ok?`<div class="small" style="margin-top:6px">${r.projects.filter(p=>!['webserver','containers','tunnels'].includes(p.type)).length} projects · ${r.projects.reduce((a,p)=>a+p.domains.length,0)} domains · ${r.projects.reduce((a,p)=>a+p.members.filter(m=>m.kind==='docker').length,0)} containers</div>
-      <div class="rp-chips" style="margin-top:8px">${[...new Set(r.projects.flatMap(p=>p.stack.filter(l=>RK(l)===0)))].slice(0,8).map(l=>`<span class="rp-chip c0">${esc(l)}</span>`).join('')}</div>`:''}</div>`}).join('')}</div><p class="small dim">Pick a server for its full report: every website, what it is built with, where it lives and what runs it.</p>`;
+    const SYS=['webserver','containers','tunnels'];
+    const sumOf=r=>{const ap=r.projects.filter(p=>!SYS.includes(p.type)),ms=r.projects.flatMap(p=>p.members),tech={};
+      for(const p of ap)for(const l of p.stack){const k=l.replace(/\s+\d[\d.x]*$/,'');if(RK(k)!==4&&!/^[a-z0-9][a-z0-9_.\/-]*$/.test(k))tech[k]=(tech[k]||0)+1}
+      return {sites:new Set(r.projects.flatMap(p=>p.domains.filter(d=>!d.url.includes('*')).map(d=>d.url))).size,apps:ap.length,live:ap.filter(p=>p.status==='online').length,
+        down:ap.filter(p=>p.status!=='online'),ctr:ms.filter(m=>m.kind==='docker').length,db:ms.filter(m=>m.role==='database').length,
+        tech:Object.entries(tech).sort((a,b)=>RK(a[0])-RK(b[0])||b[1]-a[1]||a[0].localeCompare(b[0]))}};
+    const tiles=(S)=>`<div class="rp-tiles"><div><b>${S.sites}</b>Websites</div><div><b>${S.apps}</b>Apps</div><div class="ok"><b>${S.live}</b>Running</div><div class="${S.down.length?'bad':''}"><b>${S.down.length}</b>Stopped</div><div><b>${S.ctr}</b>Containers</div><div><b>${S.db}</b>Databases</div></div>`;
+    const techC=(S,click)=>S.tech.length?`<div class="rp-sec">Built with</div><div class="rp-chips">${S.tech.map(([l,c])=>`<span class="rp-chip c${RK(l)} ${click?'click':''} ${AM.q===l?'on':''}" ${click?`data-tq="${esc(l)}"`:''}>${esc(l)}${c>1?` <b>×${c}</b>`:''}</span>`).join('')}</div>`:'';
+    const lt=p=>(String(p.title||p.name).replace(/^[^a-z0-9]+/i,'')[0]||'?').toUpperCase();
+    const row=(p,n)=>{const d=p.domains.find(x=>!x.url.includes('*'));return `<div class="rp-row ${p.status==='online'?'':'off'}" data-go-srv="${esc(n)}" data-go-q="${esc(p.name)}"><span class="rp-logo sm">${p.icon?`<img src="${esc(p.icon)}" alt="">`:esc(lt(p))}</span><div class="nm"><b>${esc(p.title&&p.title.toLowerCase()!==String(p.name).toLowerCase()?p.title:p.name)}</b><span class="small dim">${d?esc(d.url.replace(/^https?:\/\//,'')):esc(p.folder||p.name)}${p.domains.length>1?` +${p.domains.length-1}`:''}</span></div><div class="rp-chips hide-sm">${chips(p.stack.filter(l=>RK(l)!==4&&!/^[a-z0-9][a-z0-9_.\/-]*$/.test(l)).slice(0,5))}</div><span class="pill ${p.status==='online'?'live':p.status==='partial'?'':'err'}">${p.status==='online'?'Running':p.status==='partial'?'Partly':'Stopped'}</span></div>`};
+    if(!one)return servers().map(n=>{const r=AM.rep[n],ok=r&&r.projects;
+      if(!ok)return `<div class="card" style="margin-bottom:12px"><b>${ic('server','sm')} ${esc(n)}</b><div class="small mute" style="margin-top:6px">${r&&r.error?esc(r.error):'Loading…'}</div></div>`;
+      const S=sumOf(r),ps=r.projects.filter(p=>!SYS.includes(p.type)).filter(p=>!AM.q||q([p.name,p.title,p.folder,...p.stack,...p.domains.map(d=>d.url)].join(' '))).filter(p=>AM.st==='all'||(AM.st==='on'?p.status!=='stopped':p.status!=='online'));
+      return `<div class="card rp-card" style="margin-bottom:12px"><div class="rp-hd"><div><b>${ic('server','sm')} ${esc(n)}</b><div class="small dim">${esc(r.os)} · ${r.cores} cores · ${fmtMem(r.mem)} RAM${r.disk?` · ${fmtMem(r.disk.total)} disk`:''}</div></div><button class="btn sm" data-go-srv="${esc(n)}">Open ›</button></div>
+        ${tiles(S)}${techC(S,false)}<div class="rp-sec">Websites & apps</div><div class="rp-rows">${ps.map(p=>row(p,n)).join('')||'<div class="small dim">Nothing matches.</div>'}</div></div>`}).join('');
     const r=AM.rep[AM.srv];
-    if(!r||r.pending)return `<div class="card"><b>Building the report…</b><p class="small mute">Reading every app, container, folder and website on ${esc(AM.srv)}. Takes a few seconds; kept for 5 minutes.</p></div>`;
-    if(r.error)return `<div class="card"><b>Couldn’t build the report</b><p class="small mute">${esc(r.error)}</p><button class="btn sm" id="rp-re">Try again</button></div>`;
+    if(!r||r.pending)return `<div class="card"><b>Loading…</b><p class="small mute">Looking at every app, container and website on ${esc(AM.srv)}.</p></div>`;
+    if(r.error)return `<div class="card"><b>Couldn’t load the overview</b><p class="small mute">${esc(r.error)}</p><button class="btn sm" id="rp-re">Try again</button></div>`;
     const dk=r.disk,ps=r.projects.filter(p=>!AM.q||q([p.name,p.title,p.folder,...p.stack,...p.domains.map(d=>d.url),...p.members.map(m=>m.name+' '+(m.image||''))].join(' '))).filter(p=>AM.st==='all'||(AM.st==='on'?p.status!=='stopped':p.status!=='online'));
     const viaL=d=>d.tunnel?'Cloudflare tunnel · '+d.tunnel:d.via==='tunnel'?'Cloudflare tunnel':d.via==='nginx (docker)'?'nginx in Docker'+(d.proxy?' · '+d.proxy:''):d.via||'';
     const roleP=m=>`<span class="pill" style="font-size:10.5px">${esc(m.role)}</span>`;
     const typeL={compose:'Docker Compose project',docker:'Docker container',pm2:'pm2 app',service:'App / service',webserver:'Web server — routes these domains',containers:'Containers without a website',tunnels:'Cloudflare tunnels'};
-    const card=p=>{const title=p.title&&p.title.toLowerCase()!==String(p.name).toLowerCase()?p.title:null,g=p.git,lt=(String(title||p.name).replace(/^[^a-z0-9]+/i,'')[0]||'?').toUpperCase();
+    const card=p=>{const title=p.title&&p.title.toLowerCase()!==String(p.name).toLowerCase()?p.title:null,g=p.git;
       const vols=p.mounts.filter(m=>m.type==='volume'),binds=p.mounts.filter(m=>m.type==='bind');
       const kv=[['Folder',p.folder?`<span class="mono">${esc(p.folder)}</span>`:''],
         ['Code',g?`${g.remote?`<span class="mono">${esc(g.remote.replace(/^https?:\/\/|^git@/,'').replace(/\.git$/,''))}</span>`:'local git only'}${g.branch?` · branch <b>${esc(g.branch)}</b>`:''}${g.at?` <span class="dim">· changed ${fmtT(g.at)}</span>`:''}`:''],
@@ -1441,15 +1455,15 @@ V.apps=async()=>{if(!isAdm())return go('code');
         ['Data',vols.length?vols.map(v=>`<span class="mono">${esc(v.src.length>40?v.src.slice(0,38)+'…':v.src)}</span> <span class="dim">→ ${esc(v.dst)}</span>`).join('<br>'):''],
         ['Files',binds.length?binds.slice(0,5).map(v=>`<span class="mono">${esc(v.src)}</span> <span class="dim">→ ${esc(v.dst)}${v.rw?'':' (read-only)'}</span>`).join('<br>')+(binds.length>5?`<br><span class="dim">+${binds.length-5} more</span>`:''):''],
         ['Network',p.networks.filter(n=>!/^(bridge|host)$/.test(n)).map(esc).join(', ')]].filter(x=>x[1]);
-      return `<div class="card rp-card"><div class="rp-hd"><span class="rp-logo">${p.icon?`<img src="${esc(p.icon)}" alt="">`:esc(lt)}</span><div><b title="${esc(title||p.name)}">${esc(title||p.name)}</b><div class="small dim">${title?esc(p.name)+' · ':''}${esc(['webserver','containers','tunnels'].includes(p.type)?typeL[p.type]:(p.kinds||[]).map(k=>k==='docker'?(p.compose?'Docker Compose':'Docker'):k==='systemd'?'system service':k).join(' + ')||typeL[p.type]||p.type)}</div></div>
+      return `<div class="card rp-card"><div class="rp-hd"><span class="rp-logo">${p.icon?`<img src="${esc(p.icon)}" alt="">`:esc(lt(p))}</span><div><b title="${esc(title||p.name)}">${esc(title||p.name)}</b><div class="small dim">${title?esc(p.name)+' · ':''}${esc(['webserver','containers','tunnels'].includes(p.type)?typeL[p.type]:(p.kinds||[]).map(k=>k==='docker'?(p.compose?'Docker Compose':'Docker'):k==='systemd'?'system service':k).join(' + ')||typeL[p.type]||p.type)}</div></div>
         <span class="pill ${p.status==='online'?'live':p.status==='partial'?'':'err'}">${p.status==='online'?'Running':p.status==='partial'?'Partly running':'Stopped'}</span></div>
         ${p.stack.length?`<div class="rp-chips">${chips(p.stack)}</div>`:''}
         ${p.domains.length?`<div class="rp-sec">Websites</div><div class="rp-dom">${p.domains.slice(0,8).map(d=>`<div><a href="${esc(d.url.replace('*.',''))}" target="_blank" rel="noopener">${esc(d.url.replace(/^https?:\/\//,''))} ↗</a> <span class="small dim">${esc(viaL(d))}${p.type==='webserver'&&d.app?' · '+esc(d.app):''}</span></div>`).join('')}${p.domains.length>8?`<span class="small dim">+${p.domains.length-8} more</span>`:''}</div>`:''}
         <div class="rp-sec">Runs as</div><div class="rp-ms">${p.members.map(m=>`<div class="rp-m" data-rm ${keyOf({...m,srv:AM.srv})} title="Open — restart, stop, logs"><span class="apdot ${m.status==='online'?(m.live===false?'bad':'on'):''}"></span><span class="nm"><b>${esc(m.name)}</b> <span class="small dim">${esc(m.service&&m.service!==m.name?m.service+' · ':'')}${esc(m.kind==='docker'?(m.image||''):m.kind)}${m.ports.length?' · :'+m.ports.slice(0,3).join(', :'):''}</span></span>${roleP(m)}<span class="small dim hide-sm">${m.mem?fmtMem(m.mem):''}</span></div>`).join('')}</div>
         ${kv.length?`<div class="rp-kv">${kv.map(([k,v])=>`<span>${k}</span><div>${v}</div>`).join('')}</div>`:''}</div>`};
     const sw=r.software.map(x=>`<span class="rp-chip">${esc(x.name)} <b>${esc(x.ver)}</b></span>`).join('');
-    return `<div class="card" style="margin-bottom:12px"><div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-bottom:10px"><b style="white-space:nowrap">${ic('server','sm')} ${esc(r.server)}</b><span class="small dim" style="min-width:0;overflow-wrap:anywhere">${esc(r.host)}</span><span style="flex:1"></span><span class="small dim" style="white-space:nowrap">built ${fmtT(r.at)}</span><button class="btn sm" id="rp-re">${ic('undo','sm')}Rebuild</button></div>
-      <div class="rp-srv"><div><span>System</span>${esc(r.os)}<div class="small dim">kernel ${esc(r.kernel)}</div></div><div><span>CPU</span>${r.cores} cores<div class="small dim">${esc(r.cpu)}</div></div><div><span>Memory</span>${fmtMem(r.mem)}</div>
+    return `<div class="card rp-card" style="margin-bottom:12px"><div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-bottom:10px"><b style="white-space:nowrap">${ic('server','sm')} ${esc(r.server)}</b><span class="small dim" style="min-width:0;overflow-wrap:anywhere">${esc(r.host)}</span></div>${tiles(sumOf(r))}${techC(sumOf(r),true)}
+      <div class="rp-sec">Server</div><div class="rp-srv"><div><span>System</span>${esc(r.os)}<div class="small dim">kernel ${esc(r.kernel)}</div></div><div><span>CPU</span>${r.cores} cores<div class="small dim">${esc(r.cpu)}</div></div><div><span>Memory</span>${fmtMem(r.mem)}</div>
         ${dk?`<div><span>Disk</span>${fmtMem(dk.total-dk.free)} used of ${fmtMem(dk.total)}</div>`:''}<div><span>Up</span>${days(r.uptime)}</div><div><span>Projects</span>${r.projects.filter(p=>!['webserver','containers','tunnels'].includes(p.type)).length} · ${r.projects.reduce((a,p)=>a+p.domains.length,0)} domains</div></div>
       <div class="rp-chips" style="margin-top:10px"><span class="rp-chip">Node.js <b>${esc(String(r.node).replace(/^v/,''))}</b></span>${sw}</div></div>
       <div class="rp-grid">${ps.map(card).join('')||'<div class="empty">Nothing matches.</div>'}</div>
