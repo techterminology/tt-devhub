@@ -1755,7 +1755,7 @@ V.accounts=async()=>{if(!isAdm())return go('code');
     <div class="small dim">The token is checked, then stored only on the hub (and on a server when you switch it). It is never shown again.</div></div>
     <div class="df"><button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="ca-save">Check &amp; save</button></div>`,()=>{
       $('#ca-save').onclick=async()=>{const b=$('#ca-save');b.disabled=true;b.textContent='Checking…';try{const a=await post('/api/claude-accounts',{name:$('#ca-name').value,token:$('#ca-tok').value});$('#ca-tok').value='';toast('Saved: '+(a.email||a.name));closeDrawer();load()}catch(e){toast(e.message);b.disabled=false;b.textContent='Check & save'}}});
-  await load()};
+  await load();if(sessionStorage.getItem('ca-open')){sessionStorage.removeItem('ca-open');if(D&&D.oauth===false)openTokenAdd();else openOAuth()}};
 
 // ================= Servers =================
 V.servers=async()=>{
@@ -2121,7 +2121,9 @@ function renderMsg(m,box){
   else if(m.k==='tool'){box.insertAdjacentHTML('beforeend',toolHtml(m));const inp=parseJ(m.text)||{};if(m.name==='Read'&&isImg('',inp.file_path))box.insertAdjacentHTML('beforeend',shotHtml([inp.file_path],box))}
   else if(m.k==='result'){if(!attachResult(m,box)&&m.text)box.insertAdjacentHTML('beforeend',`<details class="tool ok"><summary><span class="tic">${ic('term','sm')}</span><span class="nm">Output</span><span class="ds">${esc(m.text.slice(0,120))}</span></summary><div class="bd"><pre>${esc(m.text)}</pre></div></details>`);{const card=m.tid&&[...box.querySelectorAll('.tool')].reverse().find(c=>c.dataset.tid===m.tid),isRead=card&&card.querySelector('.nm')&&card.querySelector('.nm').textContent==='Read';const sh=shotHtml([...(isRead?[]:(m.imgs||[])),...(m.err?[]:imgPaths(m.text))],box);if(sh)box.insertAdjacentHTML('beforeend',sh)}}
   else if(m.k==='event')box.insertAdjacentHTML('beforeend',`<div class="note">${esc(m.text)}</div>`);
-  else if(m.k==='stderr')box.insertAdjacentHTML('beforeend',`<div class="errbox">${esc(m.text)}</div>`)}
+  else if(m.k==='stderr')box.insertAdjacentHTML('beforeend',`<div class="errbox">${esc(m.text)}</div>`)
+  else if(m.k==='need-login'){box.insertAdjacentHTML('beforeend',`<div class="errbox needlogin">${esc(m.text||'The Claude login has expired.')}<div style="margin-top:8px">${isAdm()?`<button class="btn pri" data-connect>${ic('key','sm')}Connect Claude account</button>`:'<span class="small">Ask the admin to connect a Claude account, then send “continue”.</span>'}</div></div>`);
+    const bt=box.querySelector('.needlogin:last-child [data-connect]');if(bt)bt.onclick=()=>{sessionStorage.setItem('ca-open','1');location.hash='#accounts'}}}
 const finishTools=box=>box.querySelectorAll('.tool:not(.ok):not(.err)').forEach(c=>{c.classList.add('ok');c.querySelector('.st').textContent='done'});
 
 V.code=async arg=>{

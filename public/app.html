@@ -199,6 +199,7 @@ function renderMsg(m,box){
   else if(m.k==='result'){if(!attachResult(m,box)&&m.text)box.insertAdjacentHTML('beforeend',`<details class="tool"><summary><span>↳</span><span class="nm">Output</span><span class="ds">${esc(m.text.slice(0,120))}</span></summary><div class="bd"><pre>${esc(m.text)}</pre></div></details>`)}
   else if(m.k==='event'||m.k==='done')box.insertAdjacentHTML('beforeend',`<div class="note">${esc(m.text)}</div>`);
   else if(m.k==='stderr')box.insertAdjacentHTML('beforeend',`<div class="errbox">${esc(m.text)}</div>`);
+  else if(m.k==='need-login')box.insertAdjacentHTML('beforeend',`<div class="errbox">${esc(m.text||'The Claude login has expired.')} <a href="/#accounts" onclick="sessionStorage.setItem('ca-open','1')">Connect Claude account</a></div>`);
 }
 function finishOpenTools(box){box.querySelectorAll('.tool .st').forEach(s=>{if(s.textContent==='running…')s.textContent='done'})}
 const atBottom=()=>{const s=$('#scroll');return s.scrollHeight-s.scrollTop-s.clientHeight<120};

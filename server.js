@@ -454,9 +454,11 @@ const JOBS_DIR = path.join(ROOT, 'jobs');
 fs.mkdirSync(JOBS_DIR, { recursive: true });
 const jobs = new Map(); let jobSeq = 0;
 const jobFile = (id, ext) => path.join(JOBS_DIR, `${id}.${ext}`);
+// the Claude login of the account used is dead (expired / revoked / logged out) — retrying on the same account never helps
+const AUTH_RE = /failed to authenticate|not logged in|please run \/login|claude auth login|login reached its time limit|oauth token (?:has )?(?:expired|been revoked)|authentication_error|invalid bearer token|invalid api key/i;
 const OUTDATED_RE = /or newer is required|does not support this model; version|Run 'claude update'/i;
 const META_KEYS = ['id', 'pid', 'procStart', 'cwd', 'owner', 'resume', 'sessionId', 'prompt', 'permissionMode', 'model', 'effort', 'fork', 'title',
-  'profileOn', 'startedAt', 'endedAt', 'exitCode', 'cost', 'resultOk', 'queue', 'stopped', 'next', 'interactive', 'pending', 'answered', 'resultSeen', 'notifiedRid', 'approver', 'account', 'autoSwitched', 'limitRetries', 'waitingUntil', 'lastText', 'origPrompt', 'retryN', 'retrying', 'errText', 'autoAllow'];
+  'profileOn', 'startedAt', 'endedAt', 'exitCode', 'cost', 'resultOk', 'queue', 'stopped', 'next', 'interactive', 'pending', 'answered', 'resultSeen', 'notifiedRid', 'approver', 'account', 'autoSwitched', 'limitRetries', 'waitingUntil', 'lastText', 'origPrompt', 'retryN', 'retrying', 'errText', 'autoAllow', 'needLogin', 'switchWhy'];
 // write one stream-json message to a run's input pipe (prompt, or the answer to a permission request)
 function jobWrite(job, msg) {
   const fd = fs.openSync(jobFile(job.id, 'in'), fs.constants.O_WRONLY | fs.constants.O_NONBLOCK);
@@ -590,7 +592,9 @@ async function finalizeJob(job, code) {
   // Auto-retry (admin setting): a run that failed for any reason other than a usage limit / outdated CLI is checked and run
   // again by itself; its queued messages wait and follow after the retry.
   const rawEnd = String(job.lastText || '') + ' ' + String(job.errText || '');
-  if (job.exitCode && !job.stopped && !LIMIT_RE.test(rawEnd) && !OUTDATED_RE.test(rawEnd) && retryCfg().enabled && (job.retryN || 0) < retryCfg().max) {
+  const authDead = !!job.exitCode && !job.stopped && AUTH_RE.test(rawEnd) && !LIMIT_RE.test(rawEnd);
+  if (authDead) markAuthBad((job.account && job.account.id) || 'own', job.account && job.account.token); // before anything (queued messages too) picks the next account
+  if (job.exitCode && !job.stopped && !authDead && !LIMIT_RE.test(rawEnd) && !OUTDATED_RE.test(rawEnd) && retryCfg().enabled && (job.retryN || 0) < retryCfg().max) {
     const n = (job.retryN || 0) + 1, at = Date.now() + (n === 1 ? 30e3 : 120e3);
     job.retrying = true; job.waitingUntil = at; scheduleResume(job.id, at, 'retry');
     pushEv(job, { k: 'stderr', text: `🔁 This run failed — DevHub will check what went wrong and try again by itself in ${n === 1 ? '30 seconds' : '2 minutes'} (attempt ${n} of ${retryCfg().max}).` });
@@ -601,6 +605,21 @@ async function finalizeJob(job, code) {
     const what = cut(String(job.title || job.prompt || 'your session').replace(/\s+/g, ' '), 60);
     const raw = String(job.lastText || '').replace(/[#*`>_]/g, '').replace(/\s+/g, ' ').trim(), said = istify(raw);
     const limited = job.exitCode && LIMIT_RE.test(raw);
+    if (authDead) { // this account's login is dead: never use it again until it is renewed, continue on another account if there is one
+      const used = (job.account && job.account.id) || 'own';
+      const nx = pickAccount();
+      if (!job.next && job.sessionId && nx && nx.id !== used && !isAuthBad(nx) && !(accLimits()[nx.id] > Date.now()) && (job.limitRetries || 0) < 4) {
+        try {
+          const nj = startJob({ prompt: 'The previous run stopped because the Claude login of that account had expired. You are now running on another account. Continue exactly where you left off and finish the task.',
+            cwd: job.cwd, resume: job.sessionId, permissionMode: job.permissionMode, model: job.model, effort: job.effort, profileOn: job.profileOn, owner: job.owner, title: job.title, approver: job.approver, autoAllow: job.autoAllow, queue: job.queue });
+          nj.limitRetries = (job.limitRetries || 0) + 1; job.queue = []; job.next = nj.id; job.autoSwitched = nx.name; job.switchWhy = 'login';
+          pushEv(job, { k: 'stderr', text: `🔑 The Claude login used here has expired — continuing automatically with “${nx.name}”.` });
+          pushEv(job, { k: 'next', job: nj.id, prompt: '(continued on another account)' });
+          audit({ username: 'hub' }, 'claude-auth-switch', { job: job.id, next: nj.id, from: used, to: nx.name });
+        } catch (e) { pushEv(job, { k: 'stderr', text: 'could not continue on another account: ' + e.message }); }
+      }
+      if (!job.next) { job.needLogin = true; pushEv(job, { k: 'need-login', server: SERVER_NAME, text: `🔑 The Claude login on ${SERVER_NAME} has expired and no other working account is connected. Connect a Claude account, then send “continue”.` }); audit({ username: 'hub' }, 'claude-auth-dead', { job: job.id, account: used }); }
+    }
     if (limited) { // account out of usage → carry on with the next free account now, or by itself the moment the limit resets
       const used = (job.account && job.account.id) || 'own', resetAt = parseReset(raw) || Date.now() + 3600e3; markLimited(used, resetAt);
       const nx = pickAccount();
@@ -622,7 +641,13 @@ async function finalizeJob(job, code) {
     }
     if (job.exitCode && OUTDATED_RE.test(raw) && !job.next && job.sessionId && autoFixOutdated(job)) { job.waitingUntil = Date.now() + 15 * 60e3; pushEv(job, { k: 'stderr', text: '🔧 Claude Code on this server is outdated — updating it now, then this task continues by itself.' }); }
     const tell = a => { if (process.env.HUB_URL) notify('hub:@admin', a); else if (job.owner !== ADMIN_USERNAME) notify(ADMIN_USERNAME, a); };
-    if (job.autoSwitched) {
+    if (job.needLogin) {
+      notify(job.owner, { title: '🔑 Claude login expired: ' + what, body: `No working Claude account on ${SERVER_NAME}. ` + (job.owner === ADMIN_USERNAME || /^hub:/.test(job.owner || '') ? 'Open Claude accounts → Connect account, then send “continue”.' : 'Ask the admin to connect a Claude account, then send “continue”.'), url: job.sessionId ? `/#code/${job.sessionId}` : '/#code', tag: 'run-' + (job.sessionId || job.id) });
+      tell({ title: `🔑 Claude login expired on ${SERVER_NAME}`, body: 'No other working account — connect one on the Claude accounts page.', url: '/#accounts', tag: 'auth-' + SERVER_NAME });
+    } else if (job.autoSwitched && job.switchWhy === 'login') {
+      notify(job.owner, { title: '🔄 Continued: ' + what, body: `The Claude login had expired — DevHub switched to “${job.autoSwitched}” and is finishing the task.`, url: job.sessionId ? `/#code/${job.sessionId}` : '/#code', tag: 'run-' + (job.sessionId || job.id) });
+      tell({ title: `🔑 Login expired on ${SERVER_NAME} — switched automatically`, body: `Now using “${job.autoSwitched}”. Renew that server's login when you can.`, url: '/#accounts', tag: 'auth-' + SERVER_NAME });
+    } else if (job.autoSwitched) {
       notify(job.owner, { title: '🔄 Continued: ' + what, body: `Usage limit reached — DevHub switched to “${job.autoSwitched}” and is finishing the task.`, url: job.sessionId ? `/#code/${job.sessionId}` : '/#code', tag: 'run-' + (job.sessionId || job.id) });
       tell({ title: `🔄 Limit on ${SERVER_NAME} — switched automatically`, body: `Now using “${job.autoSwitched}”. ${said.slice(0, 110)}`, url: '/#accounts', tag: 'limit-' + SERVER_NAME });
     } else if (job.retrying) {
@@ -662,13 +687,24 @@ function jobEnv(acct) { const e = {}; for (const [k, v] of Object.entries(proces
   const a = acct === undefined ? pickAccount() : acct; if (a && a.token) e.CLAUDE_CODE_OAUTH_TOKEN = a.token; // another Claude account (pinned by the admin, or auto-picked because this one is at its limit)
   return e; }
 // ---------- automatic account failover: accounts the hub shares with every server, and which ones are at their limit until when ----------
-var ownEmail = null; // email of this server's own Claude login (refreshed every 30 min)
-setTimeout(function ownMail() { claudeStatus(null).then(st => { ownEmail = (st && st.email) || ownEmail; }).catch(() => {}).finally(() => setTimeout(ownMail, 30 * 60e3).unref()); }, 5000).unref();
+var ownEmail = null, ownLoggedIn = null; // email / logged-in state of this server's own Claude login (refreshed every 30 min)
+setTimeout(function ownMail() { claudeStatus(null).then(st => { ownEmail = (st && st.email) || ownEmail; if (st && st.ok !== false && typeof st.loggedIn === 'boolean') { if (st.loggedIn && ownLoggedIn === false && authBad().own) { delete authBad().own; fs.writeFile(AUTHBAD_FILE, JSON.stringify(authBad()), { mode: 0o600 }, () => {}); } ownLoggedIn = st.loggedIn; } }).catch(() => {}).finally(() => setTimeout(ownMail, 30 * 60e3).unref()); }, 5000).unref();
 const POOL_FILE = path.join(ROOT, 'claude-pool.json'), LIM_FILE = path.join(ROOT, 'claude-limits.json');
 let poolCache, limCache;
 function claudePool() { if (poolCache === undefined) { try { poolCache = JSON.parse(fs.readFileSync(POOL_FILE, 'utf8')); } catch { poolCache = { enabled: false, accounts: [] }; } } return poolCache; }
 function accLimits() { if (limCache === undefined) { try { limCache = JSON.parse(fs.readFileSync(LIM_FILE, 'utf8')); } catch { limCache = {}; } } return limCache; }
 function markLimited(id, until) { const l = accLimits(); l[id] = until; for (const k of Object.keys(l)) if (l[k] < Date.now() - 864e5) delete l[k]; fs.writeFile(LIM_FILE, JSON.stringify(l), { mode: 0o600 }, () => {}); }
+// accounts whose login is dead. Pool/pinned accounts stay skipped until their token changes (renewed on the hub);
+// this server's own login is skipped while `claude auth status` says logged out, or for 6 h after it failed.
+const AUTHBAD_FILE = path.join(ROOT, 'claude-authbad.json');
+let authBadCache; function authBad() { if (authBadCache === undefined) { try { authBadCache = JSON.parse(fs.readFileSync(AUTHBAD_FILE, 'utf8')); } catch { authBadCache = {}; } } return authBadCache; }
+const tokTail = t => (t ? String(t).slice(-8) : null);
+function markAuthBad(id, token) { authBad()[id] = { at: Date.now(), tail: tokTail(token) }; if (id === 'own') ownLoggedIn = false; fs.writeFile(AUTHBAD_FILE, JSON.stringify(authBad()), { mode: 0o600 }, () => {}); }
+function isAuthBad(a) {
+  if (!a) return false;
+  if (a.id === 'own') { if (ownLoggedIn === false) return true; const b = authBad().own; return !!(b && b.at > Date.now() - 6 * 3600e3); }
+  const b = authBad()[a.id]; return !!(b && b.tail === tokTail(a.token));
+}
 function accountOrder() {
   const pin = claudeAccountOverride(), pool = claudePool(), order = [];
   if (pin && pin.token) order.push({ id: pin.id || 'pin', name: pin.name, token: pin.token });
@@ -697,7 +733,7 @@ function accFull(id) { const x = accUsage()[id], now = Date.now(); if (!x) retur
   return Math.max(...[x.fiveHour, x.sevenDay].map(w => (w && (!w.resetsAt || w.resetsAt > now) ? w.u : 0))); }
 function pickAccount() {
   const now = Date.now(), o = accountOrder(), lim = accLimits(), cut = switchAt();
-  const free = o.filter(a => !(lim[a.id] > now));
+  const free = o.filter(a => !(lim[a.id] > now) && !isAuthBad(a));
   // with more than one account: move on BEFORE the limit (default 98% used), so a task never stops half-way
   const roomy = o.length > 1 && claudePool().enabled ? free.find(a => accFull(a.id) < cut) : null;
   return roomy || free.sort((a, b) => accFull(a.id) - accFull(b.id))[0] || o.slice().sort((a, b) => (lim[a.id] || 0) - (lim[b.id] || 0))[0];
@@ -2766,7 +2802,9 @@ route('POST', /^\/api\/claude-accounts\/oauth\/finish$/, async (req, m, url, u) 
   let token = null, fail = null;
   for (let i = 0; i < 240 && !token; i++) {
     const t = stripAnsi(o.out.slice(from)).replace(/[\r\n]+/g, '');
-    token = (t.match(/sk-ant-oat01-[A-Za-z0-9_-]{20,}/) || [])[0] || null;
+    // the token can arrive split over several output chunks: only take it once it is followed by another character (or the CLI exited)
+    const tm = t.match(/sk-ant-oat01-[A-Za-z0-9_-]{20,}(?=[^A-Za-z0-9_-])/) || (o.exited ? t.match(/sk-ant-oat01-[A-Za-z0-9_-]{20,}/) : null);
+    token = tm ? tm[0] : null;
     if (!token && /invalid|expired|error|failed|accepted/i.test(t)) { const mm = t.match(/(?:OAuth )?error:?\s*([^✶✻✽✢✘*·\x1b]{4,140})/i); fail = (mm ? mm[1] : 'the code was not accepted').replace(/\s+/g, ' ').replace(/\s*[—-]\s*start again.*$/i, '').trim(); }
     if (!token && (fail || o.exited) && i > 8) break;
     await sleep(250);
