@@ -673,7 +673,7 @@ async function finalizeJob(job, code) {
     if (limited) { // account out of usage → carry on with the next free account now, or by itself the moment the limit resets
       const used = (job.account && job.account.id) || 'own', resetAt = parseReset(raw) || Date.now() + 3600e3; markLimited(used, resetAt);
       const nx = pickAccount();
-      if (!job.next && job.sessionId && nx.id !== used && !(accLimits()[nx.id] > Date.now()) && accFull(nx.id) < 1 && (job.limitRetries || 0) < 4) {
+      if (!job.next && job.sessionId && nx.id !== used && !(accLimits()[nx.id] > Date.now()) && accFull(nx.id) < 1 && (job.limitRetries || 0) < Math.max(4, accountOrder().length + 2)) {
         try {
           const nj = startJob({ prompt: 'The previous run stopped because the Claude account hit its usage limit. You are now running on another account. Continue exactly where you left off and finish the task.',
             cwd: job.cwd, resume: job.sessionId, permissionMode: job.permissionMode, model: job.model, effort: job.effort, profileOn: job.profileOn, owner: job.owner, title: job.title, approver: job.approver, autoAllow: job.autoAllow });
@@ -796,6 +796,14 @@ const switchAt = () => { const v = +(claudePool().switchAt || 0.98); return v > 
 // highest live utilisation of an account (windows whose reset time has passed count as empty)
 function accFull(id) { const x = accUsage()[id], now = Date.now(); if (!x) return 0;
   return Math.max(...[x.fiveHour, x.sevenDay].map(w => (w && (!w.resetsAt || w.resetsAt > now) ? w.u : 0))); }
+// limits/usage of the SAVED accounts are shared by every server (via the hub): one server hitting the Max limit means no
+// other server wastes a run on it, and a server that just used an account tells the others how full it is
+function sharedView() { const ids = new Set((claudePool().accounts || []).map(a => a.id)), l = accLimits(), u = accUsage(), now = Date.now(), out = { limits: {}, usage: {} };
+  for (const id of ids) { if (l[id] > now) out.limits[id] = l[id]; if (u[id]) out.usage[id] = u[id]; } return out; }
+function mergeShared(x) { if (!x || typeof x !== 'object') return 0; const ids = new Set((claudePool().accounts || []).map(a => a.id)), l = accLimits(), u = accUsage(), now = Date.now(); let n = 0, nu = 0;
+  for (const [id, v] of Object.entries(x.limits || {})) if (ids.has(id) && typeof v === 'number' && v > now && v < now + 9 * 864e5 && v > (l[id] || 0)) { l[id] = v; n++; }
+  for (const [id, v] of Object.entries(x.usage || {})) if (ids.has(id) && v && typeof v.at === 'number' && v.at <= now + 60e3 && (!u[id] || v.at > u[id].at)) { u[id] = { at: v.at, fiveHour: v.fiveHour || null, sevenDay: v.sevenDay || null, status: v.status || null }; nu++; }
+  if (n) saveLim(); if (nu) fs.writeFile(USAGE_FILE, JSON.stringify(u), { mode: 0o600 }, () => {}); return n + nu; }
 function pickAccount() {
   const now = Date.now(), o = accountOrder(), lim = accLimits(), cut = switchAt();
   const free = o.filter(a => !(lim[a.id] > now) && !isAuthBad(a) && accFull(a.id) < 1);
@@ -2776,6 +2784,7 @@ route('POST', /^\/api\/agent\/claude-account$/, async (req, m, url, u) => {
   audit(u, 'claude-account', { use: o.name, last4: token.slice(-4) });
   return { ok: true, status: st };
 });
+route('POST', /^\/api\/agent\/claude-limits$/, async (req, m, url, u) => { requireAdmin(u); const b = await readBody(req, 64e3); mergeShared(b); return sharedView(); });
 route('POST', /^\/api\/agent\/claude-pool$/, async (req, m, url, u) => {
   requireAdmin(u); const b = await readBody(req, 64e3);
   const accounts = (Array.isArray(b.accounts) ? b.accounts : []).filter(a => a && TOKEN_RE.test(String(a.token || ''))).map(a => ({ id: String(a.id).slice(0, 40), name: String(a.name || 'account').slice(0, 60), token: String(a.token), email: a.email ? String(a.email).slice(0, 120) : null, plan: a.plan ? String(a.plan).slice(0, 40) : null }));
@@ -2798,6 +2807,13 @@ async function pushPool(server) { // every server gets the saved accounts, so it
   try { await onServer(server, ADMIN, 'POST', '/api/agent/claude-pool', body); return true; } catch (e) { return e.message; }
 }
 const pushPoolAll = () => Promise.all([SERVER_NAME, ...Object.keys(servers)].map(n => (n === SERVER_NAME || relayOnline(n)) ? pushPool(n) : null));
+// every minute: collect each server's view of the saved accounts' limits/usage and hand the merged view back to all of them
+let limSyncBusy = false;
+setInterval(async () => { if (limSyncBusy || !Object.keys(servers).length || !(settings.claudeAccounts || []).length) return; limSyncBusy = true;
+  try { const names = Object.keys(servers).filter(n => relayOnline(n) || !!servers[n].url);
+    for (const n of names) { try { mergeShared(await onServer(n, ADMIN, 'POST', '/api/agent/claude-limits', JSON.stringify(sharedView()))); } catch {} }
+    const view = JSON.stringify(sharedView()); await Promise.all(names.map(n => onServer(n, ADMIN, 'POST', '/api/agent/claude-limits', view).catch(() => null)));
+  } finally { limSyncBusy = false; } }, 60e3).unref();
 setTimeout(() => { if (!process.env.HUB_URL) pushPoolAll(); }, 30000).unref();
 route('POST', /^\/api\/claude-accounts\/auto$/, async (req, m, url, u) => {
   requireAdmin(u); const b = await readBody(req, 2e3);
