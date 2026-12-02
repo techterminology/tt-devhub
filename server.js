@@ -673,7 +673,7 @@ async function finalizeJob(job, code) {
     if (limited) { // account out of usage → carry on with the next free account now, or by itself the moment the limit resets
       const used = (job.account && job.account.id) || 'own', resetAt = parseReset(raw) || Date.now() + 3600e3; markLimited(used, resetAt);
       const nx = pickAccount();
-      if (!job.next && job.sessionId && nx.id !== used && !(accLimits()[nx.id] > Date.now()) && (job.limitRetries || 0) < 4) {
+      if (!job.next && job.sessionId && nx.id !== used && !(accLimits()[nx.id] > Date.now()) && accFull(nx.id) < 1 && (job.limitRetries || 0) < 4) {
         try {
           const nj = startJob({ prompt: 'The previous run stopped because the Claude account hit its usage limit. You are now running on another account. Continue exactly where you left off and finish the task.',
             cwd: job.cwd, resume: job.sessionId, permissionMode: job.permissionMode, model: job.model, effort: job.effort, profileOn: job.profileOn, owner: job.owner, title: job.title, approver: job.approver, autoAllow: job.autoAllow });
@@ -738,12 +738,21 @@ function jobEnv(acct) { const e = {}; for (const [k, v] of Object.entries(proces
   return e; }
 // ---------- automatic account failover: accounts the hub shares with every server, and which ones are at their limit until when ----------
 var ownEmail = null, ownLoggedIn = null; // email / logged-in state of this server's own Claude login (refreshed every 30 min)
-setTimeout(function ownMail() { claudeStatus(null).then(st => { ownEmail = (st && st.email) || ownEmail; if (st && st.ok !== false && typeof st.loggedIn === 'boolean') { if (st.loggedIn && authBad().own && authBad().own.at < Date.now() - 1800e3) { /* logged in again; status can say yes for a while after the token died, so not straight away */ delete authBad().own; fs.writeFile(AUTHBAD_FILE, JSON.stringify(authBad()), { mode: 0o600 }, () => {}); } ownLoggedIn = st.loggedIn; } }).catch(() => {}).finally(() => setTimeout(ownMail, 30 * 60e3).unref()); }, 5000).unref();
+setTimeout(function ownMail() { claudeStatus(null).then(st => { if (st && st.email) ownLoginChanged(st.email); ownEmail = (st && st.email) || ownEmail; if (st && st.ok !== false && typeof st.loggedIn === 'boolean') { if (st.loggedIn && authBad().own && authBad().own.at < Date.now() - 1800e3) { /* logged in again; status can say yes for a while after the token died, so not straight away */ delete authBad().own; fs.writeFile(AUTHBAD_FILE, JSON.stringify(authBad()), { mode: 0o600 }, () => {}); } ownLoggedIn = st.loggedIn; } }).catch(() => {}).finally(() => setTimeout(ownMail, (accLimits().own > Date.now() || resumeQ.some(q => q.kind === 'limit')) ? 3 * 60e3 : 30 * 60e3).unref()); }, 5000).unref();
 const POOL_FILE = path.join(ROOT, 'claude-pool.json'), LIM_FILE = path.join(ROOT, 'claude-limits.json');
 let poolCache, limCache;
 function claudePool() { if (poolCache === undefined) { try { poolCache = JSON.parse(fs.readFileSync(POOL_FILE, 'utf8')); } catch { poolCache = { enabled: false, accounts: [] }; } } return poolCache; }
 function accLimits() { if (limCache === undefined) { try { limCache = JSON.parse(fs.readFileSync(LIM_FILE, 'utf8')); } catch { limCache = {}; } } return limCache; }
-function markLimited(id, until) { const l = accLimits(); l[id] = until; for (const k of Object.keys(l)) if (l[k] < Date.now() - 864e5) delete l[k]; fs.writeFile(LIM_FILE, JSON.stringify(l), { mode: 0o600 }, () => {}); }
+const saveLim = () => fs.writeFile(LIM_FILE, JSON.stringify(accLimits()), { mode: 0o600 }, () => {});
+// the 'own' mark remembers WHICH login hit the limit (key "own@"): once this server is signed in to another account, the mark is void
+function markLimited(id, until) { const l = accLimits(); l[id] = until; if (id === 'own' && ownEmail) l['own@'] = ownEmail; for (const k of Object.keys(l)) if (typeof l[k] === 'number' && l[k] < Date.now() - 864e5) delete l[k]; saveLim(); }
+// this server's own login changed (e.g. `claude auth login` with another account): drop the old login's limit mark and continue paused tasks now
+function ownLoginChanged(email) {
+  const l = accLimits(); if (!email || !(l.own > Date.now()) || l['own@'] === email) return false; // a mark without "own@" (older hub) is given one more try
+  delete l.own; delete l['own@']; saveLim(); delete accUsage().own;
+  let n = 0; for (const q of resumeQ) if (q.kind === 'limit' && q.at > Date.now()) { q.at = Date.now(); n++; }
+  if (n) saveResume(); audit({ username: 'hub' }, 'claude-own-login-changed', { resumed: n }); return true;
+}
 // accounts whose login is dead. Pool/pinned accounts stay skipped until their token changes (renewed on the hub);
 // this server's own login is skipped while `claude auth status` says logged out, or for 6 h after it failed.
 const AUTHBAD_FILE = path.join(ROOT, 'claude-authbad.json');
@@ -785,7 +794,7 @@ function accFull(id) { const x = accUsage()[id], now = Date.now(); if (!x) retur
   return Math.max(...[x.fiveHour, x.sevenDay].map(w => (w && (!w.resetsAt || w.resetsAt > now) ? w.u : 0))); }
 function pickAccount() {
   const now = Date.now(), o = accountOrder(), lim = accLimits(), cut = switchAt();
-  const free = o.filter(a => !(lim[a.id] > now) && !isAuthBad(a));
+  const free = o.filter(a => !(lim[a.id] > now) && !isAuthBad(a) && accFull(a.id) < 1);
   // with more than one account: move on BEFORE the limit (default 98% used), so a task never stops half-way
   const roomy = o.length > 1 && claudePool().enabled ? free.find(a => accFull(a.id) < cut) : null;
   return roomy || free.sort((a, b) => accFull(a.id) - accFull(b.id))[0] || o.slice().sort((a, b) => (lim[a.id] || 0) - (lim[b.id] || 0))[0];
@@ -2861,7 +2870,7 @@ route('POST', /^\/api\/claude-accounts\/oauth\/finish$/, async (req, m, url, u) 
   const from = o.out.length; o.ch.stdin.write(code); await sleep(300); o.ch.stdin.write('\r');
   let token = null, fail = null;
   for (let i = 0; i < 240 && !token; i++) {
-    const t = stripAnsi(o.out.slice(from)).replace(/[\r\n]+/g, '');
+    const t = stripAnsi(o.out.slice(from)).replace(/[\r\n]+/g, ' '); // a space, not '': the token line is followed by text that would be glued onto it
     // the token can arrive split over several output chunks: only take it once it is followed by another character (or the CLI exited)
     const tm = t.match(/sk-ant-oat01-[A-Za-z0-9_-]{20,}(?=[^A-Za-z0-9_-])/) || (o.exited ? t.match(/sk-ant-oat01-[A-Za-z0-9_-]{20,}/) : null);
     token = tm ? tm[0] : null;
