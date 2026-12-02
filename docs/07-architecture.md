@@ -15,6 +15,7 @@ The only npm dependencies are `ssh2` (for adding a server over SSH), `web-push` 
 | `server.js` | The whole backend: HTTP server, auth, Claude job runner, hub↔agent relay, monitors, AI features. The same file runs as the **hub** (no `HUB_URL`) or as an **agent** (`HUB_URL` set). |
 | `public/index.html` | Single-page app: CSS, menu, Code/chat, Sessions, Projects, Team, Servers, Accounts, Settings… |
 | `public/dashboard.js` | Dashboard page: alerts, team usage, digest, *My workspace*. |
+| `public/access.js` | Team page tabs: Access matrix, Roles, bulk changes. It wraps the classic member list from `index.html`. |
 | `public/login.html`, `public/landing.html` | Sign-in page; public `/about` landing page. |
 | `public/sw.js`, `manifest.webmanifest`, icons | Installable app and push notifications. |
 | `devhub` | Admin CLI (`devhub ls`, `devhub run "…"`, `devhub user add …`, `devhub server add …`). Uses `ADMIN_TOKEN`. |
@@ -43,6 +44,7 @@ Each folder has a `README.md` that explains its files.
 | `sign-in & access log` | Logins, devices, office hours, alerts |
 | `Team usage + daily AI summary` | `/api/team-usage`, `/api/digest` (auto at 20:30 IST) |
 | `Projects` | `projects.json`, groups, pins, private sessions, project-aware session list |
+| `access roles` / `roles (admin only)` / `access overview` | `roles.json`. A role's settings are copied onto each member, and its folders are added live by `foldersOn()`. `/api/roles*`, `/api/access` (who reaches what, and where the access comes from), `/api/access/bulk` |
 | `personal notes` / `prompt coach` / `speech-to-text` | `/api/my-notes`, `/api/prompt-help`, `/api/stt` |
 
 ## Request flow: one chat message
@@ -66,4 +68,4 @@ The digest, request review and prompt coach call `claude -p --json-schema <schem
 - Every new data file is written with mode `0o600`. Do **not** add it to `.gitignore`: the allow-list already keeps it out.
 - Any new secret goes into `.env` and, with a dummy value, into `.env.example`. Never use a real fallback.
 - After changing `server.js`, run `node --check server.js`. Restart with `--no-treekill`; the agents then update themselves.
-- Bump the `?v=` query on `dashboard.js` in `index.html` when you change it, so browsers fetch the new file.
+- Bump the `?v=` query on `dashboard.js` / `access.js` in `index.html` when you change it, so browsers fetch the new file.

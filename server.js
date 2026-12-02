@@ -140,8 +140,23 @@ const workspaceOf = u => path.join(WORKSPACES, u.username);
 const approverFor = u => (u.role === 'admin' || u.approvalBy === 'self' ? 'self' : 'admin');
 const publicUser = u => ({ username: u.username, role: u.role, kind: kindOf(u), approvalBy: u.role === 'admin' ? 'self' : approverFor(u), workspace: kindOf(u) === 'marketing' ? workspaceOf(u) : null, projects: u.projects || [], modes: u.modes || [], disabled: !!u.disabled,
   perms: permsOf(u), models: modelsOf(u),
-  hasToken: !!u.tokenHash, createdAt: u.createdAt, lastLogin: u.lastLogin || null, note: u.note || '' });
+  accessRole: roleOf(u) ? u.accessRole : null, hasToken: !!u.tokenHash, createdAt: u.createdAt, lastLogin: u.lastLogin || null, note: u.note || '' });
 const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{1,30}$/;
+// ---- access roles: named bundles of permissions + modes + models (+ folders granted to everyone in the role).
+// A member's perms/modes/models are copied from the role (so every check above stays per-member); editing a role
+// re-applies it to its members. Role folders are granted live through foldersOn(). u.role stays 'admin'|'developer'.
+const ROLES_FILE = path.join(ROOT, 'roles.json');
+let roles = {}; try { roles = JSON.parse(fs.readFileSync(ROLES_FILE, 'utf8')) || {}; } catch {}
+const saveRoles = () => fsp.writeFile(ROLES_FILE, JSON.stringify(roles, null, 2), { mode: 0o600 });
+const roleOf = u => (u && u.role !== 'admin' && u.accessRole && roles[u.accessRole]) || null;
+const roleFolders = u => { const r = roleOf(u); return r && !u.disabled ? r.folders || [] : []; };
+const sameSet = (a, b) => { a = [...(a || [])].sort(); b = [...(b || [])].sort(); return a.length === b.length && a.every((x, i) => x === b[i]); };
+const roleMatches = (u, r) => kindOf(u) === r.kind && approverFor(u) === r.approvalBy && sameSet(u.modes, r.modes) && sameSet(modelsOf(u), r.models)
+  && PERMS.every(k => !!permsOf(u)[k] === !!r.perms[k]);
+function applyRole(u, r) {
+  u.accessRole = r.id; u.kind = r.kind; u.perms = { ...r.perms }; u.modes = [...r.modes]; u.models = [...r.models]; u.approvalBy = r.approvalBy;
+  if (r.kind === 'marketing') { const ws = workspaceOf(u); fs.mkdirSync(ws, { recursive: true }); if (!(u.projects || []).includes(ws)) u.projects = [ws, ...(u.projects || [])]; }
+}
 // A folder entry is "/path" (this server) or "server:/path" (a connected server).
 function normFolders(list) {
   const out = [];
@@ -157,7 +172,7 @@ function normFolders(list) {
   return out;
 }
 function foldersOn(u, server) {
-  return [...new Set([...(u.projects || []), ...(u.viaToken ? [] : projFolders(u.username))])].map(e => { const m = e.match(/^([a-z0-9][a-z0-9._-]{0,30}):(\/.*)$/); return m ? (m[1] === server ? m[2] : null) : (server === SERVER_NAME ? e : null); }).filter(Boolean);
+  return [...new Set([...(u.projects || []), ...(u.viaToken ? [] : [...projFolders(u.username), ...roleFolders(u)])])].map(e => { const m = e.match(/^([a-z0-9][a-z0-9._-]{0,30}):(\/.*)$/); return m ? (m[1] === server ? m[2] : null) : (server === SERVER_NAME ? e : null); }).filter(Boolean);
 }
 const newSecret = n => crypto.randomBytes(n).toString('base64url');
 
@@ -1197,7 +1212,7 @@ route('GET', /^\/api\/dashboard$/, async (req, m, url, u) => {
     for (const j of myJobs) if (!j.endedAt && Date.now() - j.startedAt > 30 * 60e3) alerts.push({ level: 'warning', title: `Job #${j.id} running for ${Math.round((Date.now() - j.startedAt) / 60e3)} min`, detail: `${j.owner} · ${j.cwd}`, view: 'run' });
     for (const x of Object.values(users)) {
       if (x.disabled) continue;
-      if (!(x.projects || []).length) alerts.push({ level: 'info', title: `${x.username} has no folders assigned`, detail: 'They can sign in but see nothing', view: 'users' });
+      if (![SERVER_NAME, ...Object.keys(servers)].some(n => foldersOn(x, n).length)) alerts.push({ level: 'info', title: `${x.username} has no folders assigned`, detail: 'They can sign in but see nothing', view: 'users' });
       const broad = (x.projects || []).filter(p => { const f = p.replace(/^[a-z0-9._-]+:/, ''); return f === '/' || f === HOME || f === '/home' || f === '/root'; });
       if (broad.length) alerts.push({ level: (x.modes || []).some(mm => mm === 'auto' || mm === 'acceptEdits') ? 'serious' : 'warning', title: `${x.username} can see a whole home folder`,
         detail: `${broad.join(', ')}${(x.modes || []).some(mm => mm === 'auto' || mm === 'acceptEdits') ? ' with edit/auto mode — effectively full server access' : ' — includes every session there'}`, view: 'users' });
@@ -1415,6 +1430,7 @@ route('POST', /^\/api\/users$/, async (req, m, url, u) => {
   if (kind === 'marketing') { const ws = path.join(WORKSPACES, username); await fsp.mkdir(ws, { recursive: true }); projects = [ws, ...projects.filter(p => p !== ws)]; }
   users[username] = { username, role: 'developer', kind, passHash: hashPw(password), tokenHash: sha(token), projects, modes,
     perms, models: normModels(b.models), note: String(b.note || '').slice(0, 200), createdAt: new Date().toISOString(), sessionVer: 0 };
+  if (b.accessRole) { const r = roles[b.accessRole]; if (!r) throw err(400, 'unknown role'); applyRole(users[username], r); }
   await saveUsers();
   audit(u, 'user-create', { target: username, projects: users[username].projects, modes, perms: PERMS.filter(k => perms[k]), models: users[username].models });
   return { user: publicUser(users[username]), password, token };
@@ -1436,6 +1452,8 @@ route('POST', /^\/api\/users\/([a-z0-9._-]+)$/, async (req, m, url, u) => {
   if (b.resetPassword) { res.password = b.password ? String(b.password) : newSecret(12); if (res.password.length < 10) throw err(400, 'password must be at least 10 characters'); t.passHash = hashPw(res.password); t.sessionVer = (t.sessionVer || 0) + 1; }
   if (b.newToken) { res.token = newSecret(24); t.tokenHash = sha(res.token); }
   if (b.revokeToken) delete t.tokenHash;
+  if (b.accessRole !== undefined) { if (!b.accessRole) delete t.accessRole; else { const r = roles[b.accessRole]; if (!r) throw err(400, 'unknown role'); applyRole(t, r); } }
+  else if (roleOf(t) && !roleMatches(t, roleOf(t))) delete t.accessRole; // changed by hand → now a custom member
   await saveUsers();
   audit(u, 'user-update', { target: t.username, changes: Object.keys(b).filter(k => k !== 'password'), perms: PERMS.filter(k => permsOf(t)[k]), models: modelsOf(t) });
   return { user: publicUser(t), ...res };
@@ -1446,6 +1464,89 @@ route('POST', /^\/api\/users\/([a-z0-9._-]+)\/delete$/, async (req, m, url, u) =
   delete users[m[1]]; await saveUsers();
   audit(u, 'user-delete', { target: m[1] });
   return { ok: true };
+});
+// --- roles (admin only) ---
+const ROLE_ID_RE = /^[a-z0-9][a-z0-9-]{1,30}$/;
+const roleView = r => ({ ...r, members: Object.values(users).filter(x => x.accessRole === r.id && x.role !== 'admin').map(x => x.username) });
+function roleInput(b, r) {
+  if (b.name !== undefined) { r.name = cleanTxt(b.name, 40); if (r.name.length < 2) throw err(400, 'role name is too short'); }
+  if (b.description !== undefined) r.description = cleanTxt(b.description, 200);
+  if (b.color !== undefined && /^#[0-9a-f]{6}$/i.test(b.color)) r.color = b.color;
+  if (b.kind !== undefined) r.kind = b.kind === 'marketing' ? 'marketing' : 'developer';
+  if (b.perms !== undefined) r.perms = normPerms(Array.isArray(b.perms) ? Object.fromEntries(b.perms.map(k => [k, true])) : b.perms);
+  if (b.modes !== undefined) r.modes = (Array.isArray(b.modes) ? b.modes : []).filter(x => PERM_MODES.includes(x));
+  if (b.models !== undefined) r.models = normModels(b.models);
+  if (b.approvalBy !== undefined) r.approvalBy = b.approvalBy === 'self' ? 'self' : 'admin';
+  if (b.folders !== undefined) r.folders = normFolders(b.folders).filter(f => { const x = f.replace(/^[a-z0-9._-]+:/, ''); if (x === '/') throw err(400, 'a role cannot grant the whole disk (/)'); return true; });
+}
+route('GET', /^\/api\/roles$/, async (req, m, url, u) => { requireAdmin(u); return Object.values(roles).map(roleView); });
+route('POST', /^\/api\/roles$/, async (req, m, url, u) => {
+  requireAdmin(u); const b = await readBody(req, 2e4);
+  let id = String(b.id || b.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 31);
+  if (!ROLE_ID_RE.test(id)) throw err(400, 'role name: use letters or numbers');
+  if (roles[id]) { let i = 2; while (roles[id + '-' + i]) i++; id = id + '-' + i; }
+  const r = { id, name: '', description: '', color: PROJ_COLORS[Object.keys(roles).length % PROJ_COLORS.length], kind: 'developer', perms: { ...PERM_PRESETS.developer }, modes: ['default', 'plan'], models: [], approvalBy: 'admin', folders: [], createdAt: Date.now() };
+  if (b.from && roles[b.from]) Object.assign(r, JSON.parse(JSON.stringify(roles[b.from])), { id, createdAt: Date.now() }, { name: '' });
+  roleInput({ name: b.name, ...b }, r); roles[id] = r; await saveRoles();
+  audit(u, 'role-create', { id, name: r.name, perms: PERMS.filter(k => r.perms[k]), folders: r.folders });
+  return { role: roleView(r) };
+});
+route('POST', /^\/api\/roles\/([a-z0-9-]+)$/, async (req, m, url, u) => {
+  requireAdmin(u); const r = roles[m[1]]; if (!r) throw err(404, 'no such role');
+  const b = await readBody(req, 2e4); roleInput(b, r);
+  const members = Object.values(users).filter(x => x.accessRole === r.id && x.role !== 'admin'); members.forEach(x => applyRole(x, r));
+  await saveRoles(); if (members.length) await saveUsers();
+  audit(u, 'role-update', { id: r.id, changes: Object.keys(b), applied: members.map(x => x.username), perms: PERMS.filter(k => r.perms[k]), folders: r.folders });
+  return { role: roleView(r) };
+});
+route('POST', /^\/api\/roles\/([a-z0-9-]+)\/delete$/, async (req, m, url, u) => {
+  requireAdmin(u); const r = roles[m[1]]; if (!r) throw err(404, 'no such role');
+  const members = Object.values(users).filter(x => x.accessRole === r.id); members.forEach(x => delete x.accessRole); // they keep their current perms
+  delete roles[r.id]; await saveRoles(); if (members.length) await saveUsers();
+  audit(u, 'role-delete', { id: r.id, members: members.map(x => x.username) });
+  return { ok: true, detached: members.map(x => x.username) };
+});
+// --- access overview: who can reach which server / folder / project, and where it comes from ---
+route('GET', /^\/api\/access$/, async (req, m, url, u) => {
+  requireAdmin(u);
+  const srvs = [SERVER_NAME, ...Object.keys(servers)];
+  const split = e => { const mm = e.match(/^([a-z0-9][a-z0-9._-]{0,30}):(\/.*)$/); return mm ? { server: mm[1], folder: mm[2] } : { server: SERVER_NAME, folder: e }; };
+  const projs = pj().projects.filter(p => !p.archived);
+  return {
+    servers: srvs.map(n => ({ name: n, online: n === SERVER_NAME || relayOnline(n) || !!(servers[n] && servers[n].url) })),
+    projects: projs.map(p => ({ id: p.id, name: p.name, key: p.key, color: p.color, server: p.server, folder: p.folder })),
+    roles: Object.values(roles).map(roleView),
+    users: Object.values(users).filter(x => x.role !== 'admin').map(x => {
+      const grants = [];
+      for (const e of x.projects || []) grants.push({ ...split(e), via: 'direct' });
+      for (const e of roleFolders(x)) grants.push({ ...split(e), via: 'role', role: x.accessRole });
+      for (const p of projs) { const mm = (p.members || []).find(y => y.user === x.username); if (mm) grants.push({ server: p.server, folder: p.folder, via: 'project', project: p.id, lead: mm.role === 'lead' }); }
+      return { ...publicUser(x), grants };
+    }),
+  };
+});
+route('POST', /^\/api\/access\/bulk$/, async (req, m, url, u) => {
+  requireAdmin(u); const b = await readBody(req, 5e4);
+  const list = [...new Set(Array.isArray(b.users) ? b.users : [])].map(n => users[n]).filter(x => x && x.role !== 'admin');
+  if (!list.length) throw err(400, 'pick at least one member');
+  const v = b.value; let touchUsers = false, touchPJ = false;
+  const proj = () => { const p = pj().projects.find(x => x.id === v && !x.archived); if (!p) throw err(400, 'unknown project'); p.members ||= []; return p; };
+  switch (b.op) {
+    case 'role': { if (v) { const r = roles[v]; if (!r) throw err(400, 'unknown role'); list.forEach(x => applyRole(x, r)); } else list.forEach(x => delete x.accessRole); touchUsers = true; break; }
+    case 'addFolder': { const [f] = normFolders([v]); if (!f || f.replace(/^[a-z0-9._-]+:/, '') === '/') throw err(400, 'pick a folder (not /)'); list.forEach(x => { if (!(x.projects || []).includes(f)) x.projects = [...(x.projects || []), f]; }); touchUsers = true; break; }
+    case 'removeFolder': { const [f] = normFolders([v]); list.forEach(x => { x.projects = (x.projects || []).filter(y => y !== f || (kindOf(x) === 'marketing' && y === workspaceOf(x))); }); touchUsers = true; break; }
+    case 'addProject': { const p = proj(), role = b.lead ? 'lead' : 'member'; list.forEach(x => { const mm = p.members.find(y => y.user === x.username); if (mm) mm.role = role; else p.members.push({ user: x.username, role }); }); touchPJ = true; break; }
+    case 'removeProject': { const p = proj(); p.members = p.members.filter(y => !list.some(x => x.username === y.user)); touchPJ = true; break; }
+    case 'clearServer': { const sv = String(v || ''); if (![SERVER_NAME, ...Object.keys(servers)].includes(sv)) throw err(400, 'unknown server');
+      list.forEach(x => { x.projects = (x.projects || []).filter(e => { const mm = e.match(/^([a-z0-9][a-z0-9._-]{0,30}):/); return (mm ? mm[1] : SERVER_NAME) !== sv || (kindOf(x) === 'marketing' && e === workspaceOf(x)); }); });
+      for (const p of pj().projects) if (!p.archived && p.server === sv && (p.members || []).some(y => list.some(x => x.username === y.user))) { p.members = p.members.filter(y => !list.some(x => x.username === y.user)); touchPJ = true; }
+      touchUsers = true; break; }
+    case 'disable': case 'enable': list.forEach(x => { x.disabled = b.op === 'disable'; if (x.disabled) x.sessionVer = (x.sessionVer || 0) + 1; }); touchUsers = true; break;
+    default: throw err(400, 'unknown action');
+  }
+  if (touchUsers) await saveUsers(); if (touchPJ) savePJ();
+  audit(u, 'access-bulk', { op: b.op, value: typeof v === 'string' ? v.slice(0, 200) : v, users: list.map(x => x.username) });
+  return { ok: true, count: list.length };
 });
 route('GET', /^\/api\/audit$/, async (req, m, url, u) => {
   requireAdmin(u);
@@ -1458,7 +1559,7 @@ route('GET', /^\/api\/audit$/, async (req, m, url, u) => {
 let servers = {};
 try { servers = JSON.parse(fs.readFileSync(SERVERS_FILE, 'utf8')); } catch {}
 const saveServers = () => fsp.writeFile(SERVERS_FILE, JSON.stringify(servers, null, 2), { mode: 0o600 });
-const HUB_ONLY = /^\/api\/(me|users|servers|ssh-servers|push|brand|settings|logins|requests|claude-accounts|team-usage|digest|projects|session-meta|stt|my-notes|prompt-help|docs|release|shares)(\/|$)/;
+const HUB_ONLY = /^\/api\/(me|users|servers|ssh-servers|push|brand|settings|logins|requests|claude-accounts|team-usage|digest|projects|session-meta|stt|my-notes|prompt-help|docs|release|shares|roles|access)(\/|$)/;
 const serverNamesFor = u => [SERVER_NAME, ...Object.keys(servers)].filter(n => isAdmin(u) || foldersOn(u, n).length);
 // ---------- relay: the agent dials OUT to the hub (no Tailscale, no open port on the client) ----------
 // Agent long-polls POST /agent/poll; the hub hands it queued API requests; the agent runs each against its own
@@ -2550,7 +2651,7 @@ function bundleAllowed(req, u) {
   if (bundleWindow.until > Date.now() && bundleWindow.left > 0) { bundleWindow.left--; return true; }
   return false;
 }
-const BUNDLE_FILES = ['server.js', 'devhub', 'install-agent.sh', 'public/index.html', 'public/login.html', 'public/dashboard.js', 'public/icon.svg', 'public/favicon-32.png', 'public/icon-192.png', 'public/icon-512.png', 'public/apple-touch-icon.png', 'public/manifest.webmanifest', 'public/sw.js', 'public/vendor/cm-bundle.js', 'public/vendor/cm-bundle.css'];
+const BUNDLE_FILES = ['server.js', 'devhub', 'install-agent.sh', 'public/index.html', 'public/login.html', 'public/dashboard.js', 'public/access.js', 'public/icon.svg', 'public/favicon-32.png', 'public/icon-192.png', 'public/icon-512.png', 'public/apple-touch-icon.png', 'public/manifest.webmanifest', 'public/sw.js', 'public/vendor/cm-bundle.js', 'public/vendor/cm-bundle.css'];
 function bundle(res) {
   res.writeHead(200, { 'Content-Type': 'application/gzip', 'Cache-Control': 'no-store' });
   const t = spawn('tar', ['-czf', '-', '-C', ROOT, ...BUNDLE_FILES]);
@@ -3009,6 +3110,7 @@ async function handle(req, res) {
     res.writeHead(200, { 'Content-Type': STATIC[p], 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
     return pipeFile(path.join(ROOT, 'public', p === '/favicon.ico' ? 'favicon-32.png' : p.slice(1)), res);
   }
+  if (p === '/access.js') { if (!u) return send(res, 404, 'Not found', 'text/plain'); return send(res, 200, await fsp.readFile(path.join(ROOT, 'public/access.js')), 'application/javascript; charset=utf-8'); }
   if (p === '/dashboard.js') { if (!u) return send(res, 404, 'Not found', 'text/plain'); return send(res, 200, await fsp.readFile(path.join(ROOT, 'public/dashboard.js')), 'application/javascript; charset=utf-8'); } // app code only for signed-in people
   if (p === '/app' || p === '/app/') {
     return send(res, 200, await fsp.readFile(path.join(ROOT, u ? 'public/index.html' : 'public/login.html')), 'text/html; charset=utf-8');

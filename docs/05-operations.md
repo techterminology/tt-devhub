@@ -6,7 +6,7 @@
 |---|---|---|---|
 | `server.js`, `public/`, `devhub`, `*.sh`, `stt/worker.py`, `docs/`, `tools/` | source code | ✅ | via git |
 | `.env` | secrets and config | ❌ never | ✅ (encrypted, offline) |
-| `users.json`, `servers.json`, `settings.json`, `projects.json`, `push.json`, `notes.json` | team, agent tokens, settings, projects, push subscriptions, personal notes | ❌ | ✅ daily |
+| `users.json`, `roles.json`, `servers.json`, `settings.json`, `projects.json`, `push.json`, `notes.json` | team, agent tokens, settings, projects, push subscriptions, personal notes | ❌ | ✅ daily |
 | `claude-*.json` | connected Claude accounts (tokens), usage history, auto-switch / retry state | ❌ | ✅ (contains tokens) |
 | `requests.json`, `requests-img/`, `digests.json` | requests and screenshots, daily digests | ❌ | ✅ |
 | `jobs/` | logs of portal-started Claude runs (can grow; safe to prune files older than 60 days) | ❌ | optional |

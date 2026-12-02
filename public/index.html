@@ -1113,6 +1113,7 @@ async function userDrawer(u){
   openDrawer(`<div class="dh">${isNew?ic('plus'):`<div class="avatar">${esc(u.username[0])}</div>`}<div style="flex:1"><b>${isNew?'Add team member':esc(u.username)}</b><div class="small dim">${isNew?'They sign in with their own username':`Last sign-in ${u.lastLogin?ago(u.lastLogin):'never'}`}</div></div><button class="iconbtn" data-close>${ic('x')}</button></div>
    <div class="db">
     ${isNew?`<div class="fsec"><div class="fl">Username</div><input type="text" id="d-name" placeholder="e.g. ravi" style="width:100%"></div>`:''}
+    <div class="fsec"><div class="fl">Role <span class="dim">sets type, permissions, modes and models together</span></div><select class="sel" id="d-role" style="width:100%"><option value="">Custom (set below)</option></select><div class="small dim" id="d-rolehelp" style="margin-top:6px"></div></div>
     <div class="fsec"><div class="fl">Account type</div><div class="seg" id="d-kind"><button data-k="developer">${ic('term','sm')} Developer</button><button data-k="marketing">${ic('sparkle','sm')} Marketing / SEO</button></div>
       <div class="small dim" id="d-kindhelp" style="margin-top:8px"></div></div>
     <div class="fsec"><div class="fl">Access level</div><div class="seg" id="d-preset">${['readonly','developer','marketing','full','custom'].map(p=>`<button data-p="${p}">${p==='readonly'?'Read-only':p==='developer'?'Standard':p==='marketing'?'Marketing':p[0].toUpperCase()+p.slice(1)}</button>`).join('')}</div></div>
@@ -1143,7 +1144,16 @@ async function userDrawer(u){
     $('#d-pick').onchange=e=>{if(!e.target.value)return;const n=$('#d-srv').value,v=(n===ME.server?'':n+':')+e.target.value,t=$('#d-proj');t.value=(t.value.trim()?t.value.trim()+'\n':'')+v;e.target.value=''};
     const cred=(r,who)=>`<div class="card" style="border-color:rgba(var(--acc-rgb),.5);margin-top:8px"><b>Share with ${esc(who)} — shown only once</b><div class="infogrid" style="margin-top:10px">
       <b>Portal</b><span class="mono">${esc(location.origin)}</span>${r.password?`<b>Username</b><span class="mono">${esc(who)}</span><b>Password</b><span class="mono">${esc(r.password)}</span>`:''}${r.token?`<b>CLI token</b><span class="mono" style="word-break:break-all">${esc(r.token)}</span>`:''}</div></div>`;
-    const body=()=>({kind,approvalBy:$('#d-appr').checked?'admin':'self',projects:$('#d-proj').value,modes:[...d.querySelectorAll('#d-modes input:checked')].map(x=>x.value),models:[...d.querySelectorAll('#d-models input:checked')].map(x=>x.value),perms:{...perms},note:$('#d-note').value});
+    // role picker: choosing a role fills the controls below; changing a control by hand turns the member "Custom"
+    let roleDirty=false,roleFill=false,ROLES=[];const rs=$('#d-role');
+    const roleHelp=()=>{const r=ROLES.find(x=>x.id===rs.value);$('#d-rolehelp').textContent=r?(r.description||'')+(r.folders&&r.folders.length?` · also grants ${r.folders.length} folder${r.folders.length>1?'s':''}`:''):''};
+    api('/api/roles').then(l=>{ROLES=l;rs.innerHTML='<option value="">Custom (set below)</option>'+l.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');rs.value=u.accessRole||'';roleHelp()}).catch(()=>{});
+    rs.onchange=()=>{roleDirty=true;roleHelp();const r=ROLES.find(x=>x.id===rs.value);if(!r)return;roleFill=true;
+      d.querySelector(`#d-kind button[data-k="${r.kind}"]`).click();Object.keys(perms).forEach(k=>delete perms[k]);Object.assign(perms,r.perms);sync();
+      d.querySelectorAll('#d-modes input').forEach(i=>i.checked=r.modes.includes(i.value));d.querySelectorAll('#d-models input').forEach(i=>i.checked=r.models.includes(i.value));
+      $('#d-appr').checked=r.approvalBy!=='self';roleFill=false};
+    d.querySelectorAll('#d-perms input,#d-modes input,#d-models input,#d-appr,#d-preset button,#d-kind button').forEach(el=>el.addEventListener(el.tagName==='BUTTON'?'click':'change',()=>{if(!roleFill&&rs.value){rs.value='';roleDirty=true;roleHelp()}}));
+    const body=()=>({...(roleDirty?{accessRole:rs.value}:{}),kind,approvalBy:$('#d-appr').checked?'admin':'self',projects:$('#d-proj').value,modes:[...d.querySelectorAll('#d-modes input:checked')].map(x=>x.value),models:[...d.querySelectorAll('#d-models input:checked')].map(x=>x.value),perms:{...perms},note:$('#d-note').value});
     $('#d-save').onclick=async()=>{try{
       if(isNew){const r=await post('/api/users',{username:$('#d-name').value.trim(),...body()});$('#d-cred').innerHTML=cred(r,r.user.username);$('#d-save').remove();toast('Developer created');V.users()}
       else{await post('/api/users/'+u.username,body());toast('Saved');closeDrawer();V.users()}}catch(e){toast(e.message)}};
@@ -2534,4 +2544,5 @@ if(matchMedia('(max-width:900px)').matches)$('#menubtn').style.display='';
   const ok=k=>V[k]&&(isAdm()||!['users','servers','audit','settings'].includes(k))&&(k!=='overview'||(can('dashboard')&&!isMkt()))&&(k!=='search'||can('search'))&&(!isMkt()||!['sessions','live'].includes(k));
   go(ok(hv)?hv:(can('dashboard')&&!isMkt()?'overview':'code'),ha);counts();setInterval(counts,30000);watchRuns();setInterval(()=>{if(!document.hidden)watchRuns()},8000);
 })();
-</script></body></html>
+</script><script src="/access.js?v=20261202b"></script>
+</body></html>

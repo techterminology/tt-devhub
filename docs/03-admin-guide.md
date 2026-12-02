@@ -21,7 +21,7 @@ After you sign in, the **Dashboard** opens. It shows health alerts at the top, t
 | | Projects | Projects → server + folders + groups + pinned sessions |
 | | Requests | Team asks for fixes and features; AI pre-reviews them |
 | Library | Sessions / Files / Archive | Search every session, browse and edit files, restore archived chats |
-| People | Team | Create users, permissions, folder and project access |
+| People | Team | Access matrix, roles, members: permissions, folder, server and project access |
 | | Approvals | Actions waiting for your OK |
 | | Sign-ins | Who signed in, from where, new devices, out-of-hours |
 | | Activity | Full audit history of every action |
@@ -72,6 +72,47 @@ The fields:
   - `plan` plans only and changes nothing.
 
 To disable a member, use **Disable**. Disabling keeps their history; **Delete** removes the account.
+
+### Access matrix, roles and bulk changes
+
+The **Team** page has three tabs: **Access matrix** (opens first), **Roles** and **Members** (the classic list above).
+
+![Access matrix: members × servers × projects, with each member's role](img/team-access.webp)
+*Access matrix: members × servers × projects, with each member's role*
+
+**Access matrix**: one row per member, one column per server and per project.
+
+- The cards at the top warn you about **members with no access** and members who have **a whole home folder**.
+- **Role** column: pick a role to apply it at once. Pick **Custom** to detach the role; the member keeps their current permissions.
+- **Server cell** (for example `3 folders`): the dots show where each folder comes from. Blue means given directly, purple means from the role, green means from a project. Click the cell to see every folder with its source. From there you can remove a direct or project folder, or add a new one.
+- **Project cell**: click to cycle **+** (not in the project) → **✓** member → **★** lead → back to **+**.
+- **Bulk changes**: tick several members. A bar appears where you can set a role, add or remove a project, remove all access on a server, or disable or enable them.
+- Filter by name, role, server or status (active, disabled or all).
+
+![Click a server cell: every folder the member can use there, and why](img/team-access-cell.webp)
+*Click a server cell: every folder the member can use there, and why*
+
+**Roles**: a role bundles these settings:
+
+- account type
+- permissions
+- Claude modes
+- models
+- approvals
+- optional **folders**
+
+Members in the role get exactly these settings, and you change them all by editing the role once.
+
+![Roles: each role with its permissions, modes, models and members](img/team-roles.webp)
+*Roles: each role with its permissions, modes, models and members*
+
+- **New role** offers templates: Read-only, Developer, Senior developer and Marketing / SEO.
+- **Folders** in a role go to every member of that role. Write one per line. For other servers, write `server:/path`. A role can never grant `/`.
+- When you tick a member in the role panel, their permissions, modes and models are replaced by the role's.
+- If you later change one setting by hand for that member, they become **Custom**. They keep their settings but no longer follow the role.
+- **Delete role**: members keep their current permissions and become Custom.
+
+Every change here is written to the **Activity** log (`role-create`, `role-update`, `role-delete`, `access-bulk`).
 
 ## Approvals
 
