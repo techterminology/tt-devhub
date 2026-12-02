@@ -318,9 +318,13 @@ async function summaryOf(f) {
   const sig = CACHE_VER + ':' + st.size + ':' + st.mtimeMs;
   if (!cache[f.file] || cache[f.file].sig !== sig) await withLock('s:' + f.file, async () => {
     const old = cache[f.file]; if (old && old.sig === sig) return;
-    const ss = sumState.get(f.file); // grew since the last read → only read the new part
+    let ss = sumState.get(f.file); // grew since the last read → only read the new part
+    // after a hub restart the bookmark comes from the disk cache, so a grown session is still read only from where it stopped
+    if (!ss && old && old.s && Number.isFinite(old.off) && Array.isArray(old.seen)) sumState.set(f.file, ss = { off: old.off, seen: new Set(old.seen) });
     const grew = old && old.s && ss && old.sig.startsWith(CACHE_VER + ':') && st.size >= ss.off;
-    cache[f.file] = { sig, s: await summarize(f.file, grew ? old.s : null) }; cacheDirty = true;
+    const s = await summarize(f.file, grew ? old.s : null), now = sumState.get(f.file);
+    // seen = assistant message ids already counted; a repeat always follows its first copy directly, so the last 100 are plenty on disk
+    cache[f.file] = { sig, s, off: now.off, seen: [...now.seen].slice(-100) }; cacheDirty = true;
   });
   return { id: f.id, project: f.project, projectLabel: projLabel(f.project), size: st.size, mtime: st.mtimeMs, ...cache[f.file].s, daily: undefined };
 }
@@ -521,8 +525,15 @@ function imageBlocks(paths) {
   for (const p of paths || []) { try { const buf = fs.readFileSync(p); const t = imgTypeOf(buf); if (t && buf.length <= INLINE_IMG_MAX) out.push({ type: 'image', source: { type: 'base64', media_type: t, data: buf.toString('base64') } }); } catch {} }
   return out.slice(0, 10);
 }
-const permView = (p, job) => ({ rid: p.rid, tool: p.tool, description: p.description, blocked: p.blocked, at: p.at, approver: (job && job.approver) || 'self',
-  input: clip(JSON.stringify(p.input), 4000), canAlways: (p.suggestions || []).some(s => s.type === 'addRules' || s.type === 'addDirectories' || s.type === 'setMode') });
+// Claude's AskUserQuestion arrives as a permission request; the person (always the run's owner) picks answers instead of Allow/Deny
+const ASK_TOOL = 'AskUserQuestion';
+const isAsk = p => !!p && p.tool === ASK_TOOL;
+const askQuestions = input => (Array.isArray(input && input.questions) ? input.questions : []).slice(0, 8).map(q => ({
+  question: clip(String(q.question || ''), 1000), header: clip(String(q.header || ''), 40), multiSelect: !!q.multiSelect,
+  options: (Array.isArray(q.options) ? q.options : []).slice(0, 8).map(o => ({ label: clip(String(o.label || ''), 200), description: clip(String(o.description || ''), 600), preview: o.preview ? clip(String(o.preview), 4000) : undefined })) }));
+const permView = (p, job) => ({ rid: p.rid, tool: p.tool, description: p.description, blocked: p.blocked, at: p.at, approver: isAsk(p) ? 'self' : (job && job.approver) || 'self',
+  input: clip(JSON.stringify(p.input), 4000), canAlways: (p.suggestions || []).some(s => s.type === 'addRules' || s.type === 'addDirectories' || s.type === 'setMode'),
+  ...(isAsk(p) ? { ask: true, questions: askQuestions(p.input) } : {}) });
 function saveJob(job) { const m = {}; for (const k of META_KEYS) m[k] = job[k]; fs.writeFile(jobFile(job.id, 'json'), JSON.stringify(m), () => {}); }
 function pushEv(job, ev) { if (ev && ev.k === 'stderr' && ev.text && !/^[🔄⏳🔧🔁]/u.test(ev.text)) job.errText = String(ev.text).slice(-400); job.events.push(ev); if (job.events.length > 2000) { job.events.shift(); job.evBase++; } for (const l of job.listeners) l(ev); }
 const queueView = job => (job.queue || []).map(q => ({ qid: q.qid, prompt: clip(q.prompt, 400), by: q.by }));
@@ -545,7 +556,7 @@ function handleLine(job, l) {
     const r = j.request;
     if (r.subtype === 'can_use_tool') {
       if ((job.answered || []).includes(j.request_id)) return; // already answered (we are replaying after a restart)
-      if (job.autoAllow && !job.endedAt && jobAlive(job) && autoAllowOk(job, r.tool_name, r.input || {})) { // approved team-request build: routine steps need no click
+      if (job.autoAllow && r.tool_name !== ASK_TOOL && !job.endedAt && jobAlive(job) && autoAllowOk(job, r.tool_name, r.input || {})) { // approved team-request build: routine steps need no click
         jobWrite(job, { type: 'control_response', response: { subtype: 'success', request_id: j.request_id, response: { behavior: 'allow', updatedInput: r.input || {} } } });
         job.answered = [...(job.answered || []), j.request_id].slice(-200); saveJob(job);
         audit({ username: 'assistant' }, 'permission-auto', { job: job.id, tool: r.tool_name, what: clip(String((r.input || {}).command || (r.input || {}).file_path || ''), 200) });
@@ -558,7 +569,8 @@ function handleLine(job, l) {
         job.notifiedRid = j.request_id; saveJob(job);
         const i = job.pending.input || {};
         const what = `${job.pending.tool}: ${clip(String(i.command || i.file_path || i.url || job.pending.description || ''), 140)}`;
-        if (job.approver === 'admin') {
+        if (isAsk(job.pending)) notify(job.owner, { title: '❓ Claude has a question for you', body: clip(String(((i.questions || [])[0] || {}).question || 'Open the chat to answer'), 180), url: job.sessionId ? `/#code/${job.sessionId}` : '/#code', tag: 'perm-' + job.id });
+        else if (job.approver === 'admin') {
           notify(ADMIN_USERNAME, { title: `🔐 Approval needed — ${job.owner}`, body: what, url: '/#approvals', tag: 'perm-' + job.id });
           notify(job.owner, { title: '⏳ Waiting for admin approval', body: what, url: job.sessionId ? `/#code/${job.sessionId}` : '/#code', tag: 'perm-' + job.id });
         } else notify(job.owner, { title: '🔐 Claude needs your permission', body: what, url: job.sessionId ? `/#code/${job.sessionId}` : '/#code', tag: 'perm-' + job.id });
@@ -1163,13 +1175,21 @@ route('POST', /^\/api\/jobs\/(\d+)\/stop$/, async (req, m, url, u) => {
 // answer Claude's "may I use this tool?" — Allow once / Allow for this session / Deny
 route('POST', /^\/api\/jobs\/(\d+)\/permission$/, async (req, m, url, u) => {
   const j = scopedJob(u, m[1]); // the run's owner (or the admin)
-  if (j.approver === 'admin' && !isAdmin(u)) throw err(403, 'Only the admin can approve this — it is waiting in the admin’s Approvals list.');
   const b = await readBody(req);
   const p = j.pending;
+  if (j.approver === 'admin' && !isAdmin(u) && !isAsk(p)) throw err(403, 'Only the admin can approve this — it is waiting in the admin’s Approvals list.');
   if (!p || p.rid !== b.rid) throw err(409, 'that request was already answered');
   if (j.endedAt) throw err(409, 'this run has already ended');
   let response;
-  if (b.decision === 'deny') response = { behavior: 'deny', message: 'The user denied this in TT DevHub.' + (b.note ? ' Their note: ' + String(b.note).slice(0, 500) : '') };
+  if (isAsk(p) && b.decision === 'answer') {
+    // same shape Claude Code itself uses: answers keyed by the exact question text; several picks joined by ", "
+    const qs = Array.isArray(p.input.questions) ? p.input.questions : [], answers = {};
+    for (const q of qs) { const a = b.answers && b.answers[q.question]; if (typeof a === 'string' && a.trim()) answers[q.question] = a.trim().slice(0, 2000); }
+    if (!Object.keys(answers).length) throw err(400, 'pick an answer first');
+    response = { behavior: 'allow', updatedInput: { ...p.input, answers } };
+  } else if (isAsk(p) && b.decision === 'deny') response = { behavior: 'deny', message: 'The user skipped these questions in TT DevHub. Continue with your best judgment or ask in plain text.' + (b.note ? ' Their note: ' + String(b.note).slice(0, 500) : '') };
+  else if (isAsk(p)) throw err(400, 'decision must be answer or deny');
+  else if (b.decision === 'deny') response = { behavior: 'deny', message: 'The user denied this in TT DevHub.' + (b.note ? ' Their note: ' + String(b.note).slice(0, 500) : '') };
   else if (b.decision === 'allow' || b.decision === 'always') {
     response = { behavior: 'allow', updatedInput: p.input };
     // "for this session": keep Claude's suggested rule, but only for this run's session — never written to settings files
@@ -1178,7 +1198,7 @@ route('POST', /^\/api\/jobs\/(\d+)\/permission$/, async (req, m, url, u) => {
   try { jobWrite(j, { type: 'control_response', response: { subtype: 'success', request_id: p.rid, response } }); }
   catch (e) { throw err(409, 'the run is no longer listening: ' + e.message); }
   j.answered = [...(j.answered || []), p.rid].slice(-200); j.pending = null; saveJob(j);
-  pushEv(j, { k: 'perm-done', rid: p.rid, decision: b.decision });
+  pushEv(j, { k: 'perm-done', rid: p.rid, decision: b.decision, ...(response.updatedInput && response.updatedInput.answers ? { answers: response.updatedInput.answers } : {}) });
   audit(u, 'permission', { job: j.id, session: j.sessionId, tool: p.tool, decision: b.decision });
   return { ok: true };
 });
@@ -1194,7 +1214,7 @@ route('POST', /^\/api\/jobs\/(\d+)\/queue\/([A-Za-z0-9_-]+)\/remove$/, async (re
 // ---------- approvals: every run waiting for the admin's yes/no (this server; the hub merges in connected servers) ----------
 function localApprovals() {
   const out = [];
-  for (const j of jobs.values()) if (!j.endedAt && j.pending && j.approver === 'admin')
+  for (const j of jobs.values()) if (!j.endedAt && j.pending && j.approver === 'admin' && !isAsk(j.pending))
     out.push({ server: SERVER_NAME, job: j.id, owner: String(j.owner || '').replace(/^hub:/, ''), sessionId: j.sessionId, title: j.title || j.prompt, cwd: j.cwd,
       model: j.model, mode: j.permissionMode, ...permView(j.pending, j), input: clip(JSON.stringify(j.pending.input), 20000) });
   return out;

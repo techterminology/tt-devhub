@@ -228,6 +228,12 @@ pre{margin:0;padding:11px 13px;overflow:auto;font:12.5px/1.55 ui-monospace,SFMon
 .perm .pd{font-size:12.5px;color:var(--mute);margin:6px 0 0}.perm pre{margin:8px 0 0;border:1px solid var(--line);border-radius:9px;background:var(--code);white-space:pre-wrap;word-break:break-word;max-height:220px}
 .perm .pa{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.perm .pr{font-size:12.5px;margin-top:8px;color:var(--mute);display:flex;gap:6px;align-items:center}
 .perm.done{box-shadow:none;border-color:var(--line);opacity:.85}
+.askq{margin-top:10px}.aqh{font-size:13.5px;line-height:1.45}.aqc{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:99px;background:var(--acc-bg);color:var(--acc2);margin-right:7px;vertical-align:1px}
+.aqo{display:flex;flex-direction:column;gap:6px;margin-top:7px}.aqi{font-size:12.5px;color:var(--mute)}.aqi b{color:var(--ink,inherit)}
+.aqopt{display:flex;gap:9px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:10px;cursor:pointer;font-size:13px}
+.aqopt:hover{border-color:rgba(var(--acc-rgb),.5)}.aqopt:has(> input:checked){border-color:rgba(var(--acc-rgb),.8);background:var(--acc-bg)}
+.aqopt > input{margin-top:3px;flex:none}.aqopt > span{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}.aqd{font-size:12px;color:var(--mute)}
+.aqopt .aqp{margin:4px 0 0;max-height:160px}.aqopt .aqother{margin-top:5px;width:100%}
 /* ---------- chat polish + attachments ---------- */
 .a{font-size:14.5px;line-height:1.68}.a p{margin:.45em 0}.a li{margin:.18em 0}.a h2{font-size:1.15em}.a h3{font-size:1.07em}.a h2,.a h3,.a h4,.a h5{font-weight:650;letter-spacing:-.01em}
 .a blockquote{margin:.5em 0;padding:2px 12px;border-left:3px solid var(--line2);color:var(--mute)}.a hr{border:0;border-top:1px solid var(--line);margin:1em 0}
@@ -2076,7 +2082,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-acopy],[da
   const u=new SpeechSynthesisUtterance(txt.slice(0,4000));u.lang=/[\u0A80-\u0AFF]/.test(txt)?'gu-IN':/[\u0900-\u097F]/.test(txt)?'hi-IN':'en-IN';u.rate=1.02;
   u.onend=u.onerror=()=>{b.classList.remove('on');b.innerHTML=ic('play','sm')};b.classList.add('on');b.innerHTML=ic('stop','sm');ss.speak(u)});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(!b)return;navigator.clipboard.writeText(b.closest('.cb').querySelector('pre').textContent).then(()=>{const t=b.querySelector('span')||b;t.textContent='Copied';setTimeout(()=>t.textContent='Copy',1200)})});
-const TOOL_IC={Bash:'term',Read:'file',Write:'edit',Edit:'edit',MultiEdit:'edit',NotebookEdit:'edit',Grep:'search',Glob:'search',WebFetch:'globe',WebSearch:'globe',TodoWrite:'check',Task:'bot',Agent:'bot'};
+const TOOL_IC={AskUserQuestion:'chat',Bash:'term',Read:'file',Write:'edit',Edit:'edit',MultiEdit:'edit',NotebookEdit:'edit',Grep:'search',Glob:'search',WebFetch:'globe',WebSearch:'globe',TodoWrite:'check',Task:'bot',Agent:'bot'};
 const parseJ=t=>{try{return JSON.parse(t)}catch{return null}};
 const diffHtml=(a,b)=>`<div class="diff">${String(a??'').split('\n').map(l=>`<div class="d">- ${esc(l)}</div>`).join('')}${String(b??'').split('\n').map(l=>`<div class="i">+ ${esc(l)}</div>`).join('')}</div>`;
 function toolHtml(m){const inp=parseJ(m.text)||{},n=m.name;let desc='',body='';const fp=(inp.file_path||inp.notebook_path||inp.path||'').replace(/^\/home\/[^/]+/,'~');
@@ -2088,6 +2094,8 @@ function toolHtml(m){const inp=parseJ(m.text)||{},n=m.name;let desc='',body='';c
   else if(n==='WebFetch'){desc=inp.url||''}else if(n==='WebSearch'){desc=inp.query||''}
   else if(n==='TodoWrite'){desc=`${(inp.todos||[]).filter(t=>t.status==='completed').length}/${(inp.todos||[]).length} done`;body=`<div class="todo">${(inp.todos||[]).map(t=>`<div class="${t.status==='completed'?'done':''}">${t.status==='completed'?'☑':t.status==='in_progress'?'◐':'☐'} ${esc(t.content||t.activeForm||'')}</div>`).join('')}</div>`}
   else if(n==='Task'||n==='Agent'){desc=inp.description||'';body=`<pre style="white-space:pre-wrap">${esc(inp.prompt||'')}</pre>`}
+  else if(n==='AskUserQuestion'){const qs=inp.questions||[];desc=(qs[0]&&qs[0].question||'')+(qs.length>1?` (+${qs.length-1} more)`:'');
+    body=qs.map(q=>`<div class="askq"><div class="aqh">${q.header?`<span class="aqc">${esc(q.header)}</span>`:''}<b>${esc(q.question||'')}</b></div><div class="aqo">${(q.options||[]).map(o=>`<div class="aqi"><b>${esc(o.label||'')}</b>${o.description?` — <span>${esc(o.description)}</span>`:''}</div>`).join('')}</div></div>`).join('')}
   else{desc=Object.values(inp).filter(v=>typeof v==='string').join(' · ').slice(0,160);body=`<pre>${esc(JSON.stringify(inp,null,2)||m.text)}</pre>`}
   return `<details class="tool" data-tid="${esc(m.tid||'')}"><summary><span class="tic">${ic(TOOL_IC[n]||'zap','sm')}</span><span class="nm" title="${esc(n)}">${esc(String(n).replace(/^mcp__(.+?)__/,(_,a)=>a.replace(/[-_]/g,' ')+' · ').replace(/_/g,' '))}</span><span class="ds">${esc(desc)}</span><span class="st">running</span></summary><div class="bd">${body}<div class="res"></div></div></details>`}
 function attachResult(m,box){const card=m.tid&&[...box.querySelectorAll('.tool')].reverse().find(c=>c.dataset.tid===m.tid);if(!card)return false;
@@ -2349,7 +2357,7 @@ function attachJob(job,from,o={}){
     else if(m.k==='init'){C.activity=`Thinking · ${(m.model||'').replace('claude-','')} · ${MODE_L[m.mode]||m.mode}`}
     else if(m.k==='queue'){drawQueue(m.queue,job.id)}
     else if(m.k==='perm'){if(live){live.remove();live=null}renderPerm(m,job.id,box)}
-    else if(m.k==='perm-done'){if(m.rid)permDone(m.rid,m.decision);else box.querySelectorAll('.perm:not(.done)').forEach(e=>permDone(e.id.slice(5),m.decision))}
+    else if(m.k==='perm-done'){if(m.rid)permDone(m.rid,m.decision,m.answers);else box.querySelectorAll('.perm:not(.done)').forEach(e=>permDone(e.id.slice(5),m.decision))}
     else if(m.k==='next'){es.close();if(live)live.classList.remove('typing');finishTools(box);C.stream=null;
       box.insertAdjacentHTML('beforeend',`<div class="u">${esc(m.prompt)}</div>`);$('#cscroll').scrollTop=1e9;
       api('/api/jobs?session='+encodeURIComponent(C.id||'')).then(js=>js.find(x=>x.id===m.job)).catch(()=>null).then(nj=>{if(C)attachJob(nj||{id:m.job,queue:[],startedAt:Date.now()},0)});return}
@@ -2489,7 +2497,25 @@ function setupVoice(){const SR=window.SpeechRecognition||window.webkitSpeechReco
 function permSummary(p){const i=parseJ(p.input)||{};
   if(i.command)return '$ '+i.command;if(i.file_path)return (p.tool==='Read'?'Read ':'Change ')+i.file_path+(i.old_string?'\n\n- '+String(i.old_string).slice(0,400)+'\n+ '+String(i.new_string||'').slice(0,400):'');
   if(i.url)return i.url;if(i.query)return i.query;return JSON.stringify(i,null,2)}
+// Claude's question (AskUserQuestion): pick one option (or several), or type your own answer — like Claude Code's own picker
+function renderAsk(p,jobId,box){const qs=p.questions||[];
+  box.insertAdjacentHTML('beforeend',`<div class="perm ask" id="perm-${esc(p.rid)}"><div class="ph"><span class="tic" style="width:28px;height:28px;border-radius:8px;display:grid;place-items:center">${ic('chat','sm')}</span><b>Claude has ${qs.length>1?qs.length+' questions':'a question'} for you</b></div>
+    ${qs.map((q,qi)=>`<div class="askq" data-qi="${qi}"><div class="aqh">${q.header?`<span class="aqc">${esc(q.header)}</span>`:''}<b>${esc(q.question)}</b>${q.multiSelect?'<span class="small"> (pick one or more)</span>':''}</div>
+      <div class="aqo">${q.options.map((o,oi)=>`<label class="aqopt"><input type="${q.multiSelect?'checkbox':'radio'}" name="aq-${esc(p.rid)}-${qi}" value="${oi}"><span><b>${esc(o.label)}</b>${o.description?`<span class="aqd">${esc(o.description)}</span>`:''}${o.preview?`<pre class="aqp">${esc(o.preview)}</pre>`:''}</span></label>`).join('')}
+      <label class="aqopt"><input type="${q.multiSelect?'checkbox':'radio'}" name="aq-${esc(p.rid)}-${qi}" value="other"><span><b>Other</b><input class="inp aqother" placeholder="Type your own answer" maxlength="2000"></span></label></div></div>`).join('')}
+    <div class="pa"><button class="btn pri" data-ask="answer">${ic('check','sm')}Submit answer${qs.length>1?'s':''}</button><button class="btn" data-ask="deny">Skip</button></div></div>`);
+  const el=document.getElementById('perm-'+p.rid);
+  el.querySelectorAll('.aqother').forEach(t=>{const r=t.closest('.aqopt').querySelector('input[type=radio],input[type=checkbox]');t.addEventListener('input',()=>{if(t.value.trim())r.checked=true});t.addEventListener('focus',()=>{if(r.type==='radio')r.checked=true})});
+  el.querySelectorAll('[data-ask]').forEach(b=>b.onclick=async()=>{const answers={};let missing=0;
+    if(b.dataset.ask==='answer'){qs.forEach((q,qi)=>{const picks=[...el.querySelectorAll(`[data-qi="${qi}"] .aqo > .aqopt > input:checked`)].map(x=>x.value==='other'?x.closest('.aqopt').querySelector('.aqother').value.trim():(q.options[+x.value]||{}).label).filter(Boolean);
+      if(picks.length)answers[q.question]=picks.join(', ');else missing++});
+      if(missing){toast(missing===qs.length?'Pick an answer first':'Answer every question (or Skip)');return}}
+    el.querySelectorAll('button,input').forEach(x=>x.disabled=true);
+    try{await post(`/api/jobs/${jobId}/permission`,{rid:p.rid,decision:b.dataset.ask,answers});permDone(p.rid,b.dataset.ask,answers)}
+    catch(e){toast(e.message);el.querySelectorAll('button,input').forEach(x=>x.disabled=false)}});
+  C.activity='Waiting for your answer';$('#cscroll').scrollTop=1e9}
 function renderPerm(p,jobId,box){if(!box||document.getElementById('perm-'+p.rid))return;
+  if(p.ask)return renderAsk(p,jobId,box);
   if(p.approver==='admin'&&!isAdm()){box.insertAdjacentHTML('beforeend',`<div class="perm" id="perm-${esc(p.rid)}"><div class="ph"><span class="tic" style="width:28px;height:28px;border-radius:8px;display:grid;place-items:center">${ic('shield','sm')}</span><b>Claude wants to use ${esc(p.tool)}</b></div>
     ${p.description?`<div class="pd">${esc(p.description)}</div>`:''}<pre>${esc(permSummary(p))}</pre><div class="pa"><span class="pill busy"><span class="dot"></span>Waiting for admin approval</span></div></div>`);
     C.activity='Waiting for admin approval';$('#cscroll').scrollTop=1e9;return}
@@ -2501,8 +2527,11 @@ function renderPerm(p,jobId,box){if(!box||document.getElementById('perm-'+p.rid)
     try{await post(`/api/jobs/${jobId}/permission`,{rid:p.rid,decision:b.dataset.d});permDone(p.rid,b.dataset.d)}
     catch(e){toast(e.message);el.querySelectorAll('button').forEach(x=>x.disabled=false)}});
   C.activity='Waiting for your permission';$('#cscroll').scrollTop=1e9}
-function permDone(rid,decision){const el=document.getElementById('perm-'+rid);if(!el||el.classList.contains('done'))return;el.classList.add('done');
-  const pa=el.querySelector('.pa');if(pa)pa.outerHTML=`<div class="pr">${decision==='deny'?ic('x','sm')+'Denied':decision==='cancelled'?'Run ended before an answer':ic('check','sm')+(decision==='always'?'Allowed for this session':'Allowed once')}</div>`;
+function permDone(rid,decision,answers){const el=document.getElementById('perm-'+rid);if(!el||el.classList.contains('done'))return;el.classList.add('done');
+  const pa=el.querySelector('.pa');
+  if(el.classList.contains('ask')){el.querySelectorAll('button,input').forEach(x=>x.disabled=true);
+    if(pa)pa.outerHTML=`<div class="pr">${decision==='answer'?ic('check','sm')+'Answered'+(answers?': '+esc(Object.values(answers).join(' · ')):''):decision==='cancelled'?'Run ended before an answer':ic('x','sm')+'Skipped'}</div>`;if(C)C.activity='Working';return}
+  if(pa)pa.outerHTML=`<div class="pr">${decision==='deny'?ic('x','sm')+'Denied':decision==='cancelled'?'Run ended before an answer':ic('check','sm')+(decision==='always'?'Allowed for this session':'Allowed once')}</div>`;
   if(C)C.activity='Working'}
 // ---------- push notifications (installed app on iPhone / Android, or desktop browser) ----------
 const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
