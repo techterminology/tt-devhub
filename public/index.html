@@ -233,6 +233,11 @@ pre{margin:0;padding:11px 13px;overflow:auto;font:12.5px/1.55 ui-monospace,SFMon
 .tool{border-radius:9px}.tool>summary{padding:6px 10px;font-size:12.5px;gap:8px}.tool .tic{width:22px;height:22px;border-radius:6px}.tool .tic svg{width:13px;height:13px}
 .tool .nm{font:600 12px ui-monospace,SFMono-Regular,Menlo,monospace}.tool .ds{font-size:11.5px}
 .u{padding:9px 14px;line-height:1.55;box-shadow:0 1px 2px rgba(60,50,30,.05)}
+.shots{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 6px}
+.shots .im{display:block;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--card2);line-height:0;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.shots .im img{max-width:320px;max-height:240px;object-fit:contain;display:block}
+.shots .im.bad{display:none}
+@media(max-width:900px){.shots .im img{max-width:100%;max-height:200px}}
 .uatt{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;justify-content:flex-end;align-self:flex-end;max-width:85%;margin-bottom:-8px}
 .uatt .im{display:block;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--card2);line-height:0}
 .uatt .im img{max-width:220px;max-height:160px;object-fit:cover;display:block}
@@ -2029,11 +2034,19 @@ function userHtml(text,local){let body=String(text||''),files=[];const i=body.in
     return isImg(a.type,nm)?`<a class="im" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(nm)}"><img src="${esc(url)}" alt="${esc(nm)}" loading="lazy"></a>`
       :fileChip(nm,a.size,a.url||(a.path&&raw(a.path,/\.pdf$/i.test(nm))))}).join('');
   return (att?`<div class="uatt">${att}</div>`:'')+(body.trim()?`<div class="u">${esc(body)}</div>`:'')}
+// screenshots/images Claude creates or opens during a run: shown as thumbnails right in the chat (click = full size)
+const IMG_PATH_RE=/(?:^|[\s`'"(\[=:])(\/(?!\/)[^\s`'"()<>\[\]]+\.(?:png|jpe?g|gif|webp))(?=$|[\s`'"),.:;\]])/gim;
+function imgPaths(text){const out=[];String(text||'').replace(IMG_PATH_RE,(_,p)=>{out.push(p);return _});return out}
+function shotHtml(paths,box){const seen=new Set([...box.querySelectorAll('.shots .im')].map(a=>a.title));
+  const list=[...new Set(paths)].filter(p=>p&&!/\/\.devhub-uploads\/\d{8}-\d{6}-/.test(p)&&!seen.has(p)).slice(0,6);if(!list.length)return'';
+  return `<div class="shots">${list.map(p=>{const url=withSrv('/api/files/raw?path='+encodeURIComponent(p)+'&inline=1');
+    return `<a class="im" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(p)}"><img src="${esc(url)}" alt="${esc(shortName(p))}" loading="lazy"></a>`}).join('')}</div>`}
+document.addEventListener('error',e=>{const t=e.target;if(t&&t.tagName==='IMG'&&t.parentNode&&t.closest('.shots')){t.parentNode.classList.add('bad')}},true);
 function renderMsg(m,box){
   if(m.k==='user')box.insertAdjacentHTML('beforeend',userHtml(m.text));
-  else if(m.k==='assistant')box.insertAdjacentHTML('beforeend',`<div class="a">${md(m.text)}</div><div class="aact"><button class="aab" data-acopy title="Copy">${ic('copy','sm')}</button>${'speechSynthesis' in window?`<button class="aab" data-aspeak title="Read aloud">${ic('play','sm')}</button>`:''}</div>`);
-  else if(m.k==='tool')box.insertAdjacentHTML('beforeend',toolHtml(m));
-  else if(m.k==='result'){if(!attachResult(m,box)&&m.text)box.insertAdjacentHTML('beforeend',`<details class="tool ok"><summary><span class="tic">${ic('term','sm')}</span><span class="nm">Output</span><span class="ds">${esc(m.text.slice(0,120))}</span></summary><div class="bd"><pre>${esc(m.text)}</pre></div></details>`)}
+  else if(m.k==='assistant')box.insertAdjacentHTML('beforeend',`<div class="a">${md(m.text)}</div>${shotHtml(imgPaths(m.text),box)}<div class="aact"><button class="aab" data-acopy title="Copy">${ic('copy','sm')}</button>${'speechSynthesis' in window?`<button class="aab" data-aspeak title="Read aloud">${ic('play','sm')}</button>`:''}</div>`);
+  else if(m.k==='tool'){box.insertAdjacentHTML('beforeend',toolHtml(m));const inp=parseJ(m.text)||{};if(m.name==='Read'&&isImg('',inp.file_path))box.insertAdjacentHTML('beforeend',shotHtml([inp.file_path],box))}
+  else if(m.k==='result'){if(!attachResult(m,box)&&m.text)box.insertAdjacentHTML('beforeend',`<details class="tool ok"><summary><span class="tic">${ic('term','sm')}</span><span class="nm">Output</span><span class="ds">${esc(m.text.slice(0,120))}</span></summary><div class="bd"><pre>${esc(m.text)}</pre></div></details>`);{const card=m.tid&&[...box.querySelectorAll('.tool')].reverse().find(c=>c.dataset.tid===m.tid),isRead=card&&card.querySelector('.nm')&&card.querySelector('.nm').textContent==='Read';const sh=shotHtml([...(isRead?[]:(m.imgs||[])),...(m.err?[]:imgPaths(m.text))],box);if(sh)box.insertAdjacentHTML('beforeend',sh)}}
   else if(m.k==='event')box.insertAdjacentHTML('beforeend',`<div class="note">${esc(m.text)}</div>`);
   else if(m.k==='stderr')box.insertAdjacentHTML('beforeend',`<div class="errbox">${esc(m.text)}</div>`)}
 const finishTools=box=>box.querySelectorAll('.tool:not(.ok):not(.err)').forEach(c=>{c.classList.add('ok');c.querySelector('.st').textContent='done'});

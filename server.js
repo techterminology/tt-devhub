@@ -383,6 +383,27 @@ async function processList() {
   });
 }
 
+// tool results that carry image blocks (e.g. a browser screenshot tool) are saved next to chat uploads so the chat can preview them
+// Read tool ids: their image already lives on disk at file_path, so the chat previews that file instead of saving a copy
+const READ_TIDS = new Set(); const noteTool = b => { if (b.name === 'Read') { if (READ_TIDS.size > 5000) READ_TIDS.clear(); READ_TIDS.add(b.id); } };
+function saveResultImages(cwd, tid, content) {
+  if (!cwd || !Array.isArray(content) || READ_TIDS.has(tid)) return undefined;
+  const blocks = content.filter(b => b && b.type === 'image' && b.source && b.source.type === 'base64' && b.source.data);
+  if (!blocks.length) return undefined;
+  const out = [];
+  try {
+    const dir = path.join(cwd, '.devhub-uploads');
+    fs.mkdirSync(dir, { recursive: true });
+    const gi = path.join(dir, '.gitignore'); if (!fs.existsSync(gi)) fs.writeFileSync(gi, '*\n');
+    blocks.slice(0, 6).forEach((b, i) => {
+      const ext = (String(b.source.media_type || '').match(/^image\/(png|jpeg|gif|webp)$/) || [, 'png'])[1].replace('jpeg', 'jpg');
+      const file = path.join(dir, `shot-${String(tid || 'x').replace(/[^\w-]/g, '').slice(-24)}-${i}.${ext}`);
+      if (!fs.existsSync(file)) fs.writeFileSync(file, Buffer.from(b.source.data, 'base64'), { mode: 0o644 });
+      out.push(file);
+    });
+  } catch {}
+  return out.length ? out : undefined;
+}
 // ---------- transcript ----------
 const tcache = new Map();
 async function transcript(file) {
@@ -399,7 +420,7 @@ async function transcript(file) {
         for (const b of content) {
           if (b.type === 'tool_result') {
             const t = typeof b.content === 'string' ? b.content : textOf(b.content);
-            msgs.push({ k: 'result', ts, tid: b.tool_use_id, err: !!b.is_error, text: clip(t, 4000) });
+            msgs.push({ k: 'result', ts, tid: b.tool_use_id, err: !!b.is_error, text: clip(t, 4000), imgs: saveResultImages(r.cwd, b.tool_use_id, b.content) });
           }
         }
       }
@@ -412,7 +433,7 @@ async function transcript(file) {
           if (seenText.has(key)) continue; seenText.add(key);
           msgs.push({ k: 'assistant', ts, model: r.message.model, text: clip(b.text, 30000) });
         } else if (b.type === 'tool_use') {
-          if (seenText.has(b.id)) continue; seenText.add(b.id);
+          if (seenText.has(b.id)) continue; seenText.add(b.id); noteTool(b);
           msgs.push({ k: 'tool', ts, tid: b.id, name: b.name, text: clip(JSON.stringify(b.input), 12000) });
         }
       }
@@ -510,9 +531,9 @@ function handleLine(job, l) {
   }
   if (j.type === 'assistant' && j.message) for (const b of j.message.content || []) {
     if (b.type === 'text' && b.text.trim()) { job.lastText = b.text; push({ k: 'assistant', text: b.text }); }
-    else if (b.type === 'tool_use') push({ k: 'tool', tid: b.id, name: b.name, text: clip(JSON.stringify(b.input), 12000) });
+    else if (b.type === 'tool_use') noteTool(b), push({ k: 'tool', tid: b.id, name: b.name, text: clip(JSON.stringify(b.input), 12000) });
   } else if (j.type === 'user' && j.message && Array.isArray(j.message.content)) for (const b of j.message.content) {
-    if (b.type === 'tool_result') push({ k: 'result', tid: b.tool_use_id, err: !!b.is_error, text: clip(typeof b.content === 'string' ? b.content : textOf(b.content), 4000) });
+    if (b.type === 'tool_result') push({ k: 'result', tid: b.tool_use_id, err: !!b.is_error, text: clip(typeof b.content === 'string' ? b.content : textOf(b.content), 4000), imgs: saveResultImages(job.cwd, b.tool_use_id, b.content) });
   } else if (j.type === 'result') { if (j.is_error && (j.result || j.subtype)) job.errText = String(j.result || j.subtype).slice(-400);
     job.cost = j.total_cost_usd ?? null; job.resultOk = j.subtype === 'success' && !j.is_error; job.resultSeen = true;
     // an interactive run waits for more input after its answer: end it now that the turn is done
