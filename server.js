@@ -668,7 +668,15 @@ async function finalizeJob(job, code) {
           audit({ username: 'hub' }, 'claude-auth-switch', { job: job.id, next: nj.id, from: used, to: nx.name });
         } catch (e) { pushEv(job, { k: 'stderr', text: 'could not continue on another account: ' + e.message }); }
       }
-      if (!job.next) { job.needLogin = true; pushEv(job, { k: 'need-login', server: SERVER_NAME, text: `🔑 The Claude login on ${SERVER_NAME} has expired and no other working account is connected. Connect a Claude account, then send “continue”.` }); audit({ username: 'hub' }, 'claude-auth-dead', { job: job.id, account: used }); }
+      if (!job.next && job.sessionId && (job.limitRetries || 0) < 4) { // the other accounts are only out of usage: wait for the first reset, then continue by itself
+        const now = Date.now(), lim = accLimits(), live = accountOrder().filter(a => a.id !== used && !isAuthBad(a) && lim[a.id] > now).sort((a, b) => lim[a.id] - lim[b.id])[0];
+        if (live) {
+          const at = Math.max(now + 60e3, lim[live.id] + 90e3); job.waitingUntil = at; job.limitRetries = (job.limitRetries || 0) + 1; scheduleResume(job.id, at);
+          pushEv(job, { k: 'stderr', text: `🔑 The Claude login used here has expired and “${live.name}” is out of usage — DevHub will continue this task by itself with “${live.name}” at ${fmtIST(at)}.` });
+          audit({ username: 'hub' }, 'claude-resume-scheduled', { job: job.id, at: new Date(at).toISOString(), why: 'login-dead+limit' });
+        }
+      }
+      if (!job.next && !job.waitingUntil) { job.needLogin = true; pushEv(job, { k: 'need-login', server: SERVER_NAME, text: `🔑 The Claude login on ${SERVER_NAME} has expired and no other working account is connected. Connect a Claude account, then send “continue”.` }); audit({ username: 'hub' }, 'claude-auth-dead', { job: job.id, account: used }); }
     }
     if (limited) { // account out of usage → carry on with the next free account now, or by itself the moment the limit resets
       const used = (job.account && job.account.id) || 'own', resetAt = parseReset(raw) || Date.now() + 3600e3; markLimited(used, resetAt);
@@ -809,7 +817,9 @@ function pickAccount() {
   const free = o.filter(a => !(lim[a.id] > now) && !isAuthBad(a) && accFull(a.id) < 1);
   // with more than one account: move on BEFORE the limit (default 98% used), so a task never stops half-way
   const roomy = o.length > 1 && claudePool().enabled ? free.find(a => accFull(a.id) < cut) : null;
-  return roomy || free.sort((a, b) => accFull(a.id) - accFull(b.id))[0] || o.slice().sort((a, b) => (lim[a.id] || 0) - (lim[b.id] || 0))[0];
+  // nothing free: the account whose limit resets first — but never a dead login while a live (only limited) account exists
+  const byReset = l => l.slice().sort((a, b) => (lim[a.id] || 0) - (lim[b.id] || 0))[0];
+  return roomy || free.sort((a, b) => accFull(a.id) - accFull(b.id))[0] || byReset(o.filter(a => !isAuthBad(a))) || byReset(o);
 }
 const usageView = id => { const x = accUsage()[id]; if (!x) return null; const now = Date.now(), f = w => w ? { pct: Math.round((w.resetsAt && w.resetsAt <= now ? 0 : w.u) * 100), resetsAt: w.resetsAt } : null; return { at: x.at, fiveHour: f(x.fiveHour), sevenDay: f(x.sevenDay) }; };
 const fmtIST = t => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }) + ' IST';
