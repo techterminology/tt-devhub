@@ -737,8 +737,8 @@ function jobEnv(acct) { const e = {}; for (const [k, v] of Object.entries(proces
   const a = acct === undefined ? pickAccount() : acct; if (a && a.token) e.CLAUDE_CODE_OAUTH_TOKEN = a.token; // another Claude account (pinned by the admin, or auto-picked because this one is at its limit)
   return e; }
 // ---------- automatic account failover: accounts the hub shares with every server, and which ones are at their limit until when ----------
-var ownEmail = null, ownLoggedIn = null; // email / logged-in state of this server's own Claude login (refreshed every 30 min)
-setTimeout(function ownMail() { claudeStatus(null).then(st => { if (st && st.email) ownLoginChanged(st.email); ownEmail = (st && st.email) || ownEmail; if (st && st.ok !== false && typeof st.loggedIn === 'boolean') { if (st.loggedIn && authBad().own && authBad().own.at < Date.now() - 1800e3) { /* logged in again; status can say yes for a while after the token died, so not straight away */ delete authBad().own; fs.writeFile(AUTHBAD_FILE, JSON.stringify(authBad()), { mode: 0o600 }, () => {}); } ownLoggedIn = st.loggedIn; } }).catch(() => {}).finally(() => setTimeout(ownMail, (accLimits().own > Date.now() || resumeQ.some(q => q.kind === 'limit')) ? 3 * 60e3 : 30 * 60e3).unref()); }, 5000).unref();
+var ownEmail = null, ownLoggedIn = null, ownPlan = null; // email / logged-in state of this server's own Claude login (refreshed every 30 min)
+setTimeout(function ownMail() { claudeStatus(null).then(st => { if (st && st.email) ownLoginChanged(st.email); ownEmail = (st && st.email) || ownEmail; ownPlan = (st && st.plan) || ownPlan; if (st && st.ok !== false && typeof st.loggedIn === 'boolean') { if (st.loggedIn && authBad().own && authBad().own.at < Date.now() - 1800e3) { /* logged in again; status can say yes for a while after the token died, so not straight away */ delete authBad().own; fs.writeFile(AUTHBAD_FILE, JSON.stringify(authBad()), { mode: 0o600 }, () => {}); } ownLoggedIn = st.loggedIn; } }).catch(() => {}).finally(() => setTimeout(ownMail, (accLimits().own > Date.now() || resumeQ.some(q => q.kind === 'limit')) ? 3 * 60e3 : 30 * 60e3).unref()); }, 5000).unref();
 const POOL_FILE = path.join(ROOT, 'claude-pool.json'), LIM_FILE = path.join(ROOT, 'claude-limits.json');
 let poolCache, limCache;
 function claudePool() { if (poolCache === undefined) { try { poolCache = JSON.parse(fs.readFileSync(POOL_FILE, 'utf8')); } catch { poolCache = { enabled: false, accounts: [] }; } } return poolCache; }
@@ -766,13 +766,17 @@ function isAuthBad(a) {
   if (a.id === 'own') { if (ownLoggedIn === false) return true; const b = authBad().own; return !!(b && b.at > Date.now() - 6 * 3600e3); }
   const b = authBad()[a.id]; return !!(b && b.tail === tokTail(a.token));
 }
+// plan level of an account: from `claude auth status` (server login) or the saved plan / name ("Kartik (Max)") — tokens report no plan
+function planRank(plan, name) { const t = String(plan || '') + ' ' + String(name || ''); return /max/i.test(t) ? 3 : /team|enterprise/i.test(t) ? 2 : /pro/i.test(t) ? 1 : 0; }
 function accountOrder() {
   const pin = claudeAccountOverride(), pool = claudePool(), order = [];
   if (pin && pin.token) order.push({ id: pin.id || 'pin', name: pin.name, token: pin.token });
-  order.push({ id: 'own', name: 'server login', token: null });
+  const rest = [{ id: 'own', name: 'server login', token: null, rank: planRank(ownPlan) }];
   // a saved account that IS this server's own login is skipped — switching to it would not give any new room
-  if (pool.enabled) for (const a of pool.accounts || []) if (!order.some(o => o.token && o.token === a.token) && !(a.email && ownEmail && a.email === ownEmail)) order.push({ id: a.id, name: a.name, token: a.token });
-  return order;
+  if (pool.enabled) for (const a of pool.accounts || []) if (!order.some(o => o.token && o.token === a.token) && !rest.some(o => o.token && o.token === a.token) && !(a.email && ownEmail && a.email === ownEmail)) rest.push({ id: a.id, name: a.name, token: a.token, rank: planRank(a.plan, a.name) });
+  // highest plan first (Max → Team/Enterprise → Pro → other); the rest only while it is at its limit. Same plan: server login first.
+  rest.sort((a, b) => b.rank - a.rank);
+  return order.concat(rest);
 }
 // How full each account is, as Claude Code itself reports it in every run (rate_limit_event: 5-hour and 7-day windows).
 const USAGE_FILE = path.join(ROOT, 'claude-usage.json');
@@ -2774,7 +2778,7 @@ route('POST', /^\/api\/agent\/claude-account$/, async (req, m, url, u) => {
 });
 route('POST', /^\/api\/agent\/claude-pool$/, async (req, m, url, u) => {
   requireAdmin(u); const b = await readBody(req, 64e3);
-  const accounts = (Array.isArray(b.accounts) ? b.accounts : []).filter(a => a && TOKEN_RE.test(String(a.token || ''))).map(a => ({ id: String(a.id).slice(0, 40), name: String(a.name || 'account').slice(0, 60), token: String(a.token), email: a.email ? String(a.email).slice(0, 120) : null }));
+  const accounts = (Array.isArray(b.accounts) ? b.accounts : []).filter(a => a && TOKEN_RE.test(String(a.token || ''))).map(a => ({ id: String(a.id).slice(0, 40), name: String(a.name || 'account').slice(0, 60), token: String(a.token), email: a.email ? String(a.email).slice(0, 120) : null, plan: a.plan ? String(a.plan).slice(0, 40) : null }));
   poolCache = { enabled: !!b.enabled, accounts, retry: b.retry && typeof b.retry === 'object' ? { enabled: b.retry.enabled !== false, max: Math.min(5, Math.max(1, +b.retry.max || 2)) } : { enabled: true, max: 2 }, switchAt: +b.switchAt > 0.5 && +b.switchAt <= 1 ? +b.switchAt : 0.98, compact: b.compact === 0 ? 0 : (+b.compact >= 50000 && +b.compact <= 1000000 ? +b.compact : COMPACT_DEFAULT) }; fs.writeFileSync(POOL_FILE, JSON.stringify(poolCache), { mode: 0o600 });
   return { ok: true, accounts: accounts.length, enabled: poolCache.enabled };
 });
@@ -2790,7 +2794,7 @@ async function onServer(server, u, method, p, body) {
 const autoSwitch = () => settings.claudeAutoSwitch !== false;
 const compactSetting = () => settings.compactWindow === 0 ? 0 : (settings.compactWindow || COMPACT_DEFAULT);
 async function pushPool(server) { // every server gets the saved accounts, so it can switch by itself when its own account hits the limit
-  const body = JSON.stringify({ enabled: autoSwitch(), switchAt: (settings.claudeSwitchAt || 98) / 100, retry: { enabled: settings.autoRetry !== false, max: settings.autoRetryMax || 2 }, compact: compactSetting(), accounts: vault().map(a => ({ id: a.id, name: a.name, token: a.token, email: a.email || null })) });
+  const body = JSON.stringify({ enabled: autoSwitch(), switchAt: (settings.claudeSwitchAt || 98) / 100, retry: { enabled: settings.autoRetry !== false, max: settings.autoRetryMax || 2 }, compact: compactSetting(), accounts: vault().map(a => ({ id: a.id, name: a.name, token: a.token, email: a.email || null, plan: a.plan || null })) });
   try { await onServer(server, ADMIN, 'POST', '/api/agent/claude-pool', body); return true; } catch (e) { return e.message; }
 }
 const pushPoolAll = () => Promise.all([SERVER_NAME, ...Object.keys(servers)].map(n => (n === SERVER_NAME || relayOnline(n)) ? pushPool(n) : null));
