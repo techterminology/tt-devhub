@@ -2280,11 +2280,15 @@ function sslDays(host) { return new Promise(res => {
   const s = require('tls').connect({ host, port: 443, servername: host, timeout: 8000, rejectUnauthorized: false }, () => {
     const c = s.getPeerCertificate(); s.end(); res(c && c.valid_to ? { until: Date.parse(c.valid_to), issuer: (c.issuer && (c.issuer.O || c.issuer.CN)) || '' } : null); });
   s.on('error', () => res(null)); s.on('timeout', () => { s.destroy(); res(null); }); }); }
-function checkSite(url) { // plain http(s) GET of the home page: status code + time to first byte
+const LOCAL_LOOKUP = (h, o, cb) => o && o.all ? cb(null, [{ address: '127.0.0.1', family: 4 }]) : cb(null, '127.0.0.1', 4);
+function checkSite(url, local) { // plain http(s) GET of the home page: status code + time to first byte. local=true → same URL, but connect to this server itself (skips CDN/Cloudflare)
   return new Promise(resolve => {
     const t0 = Date.now(), lib = url.startsWith('https:') ? require('https') : http;
-    const r = lib.get(url, { headers: { 'User-Agent': 'TT-DevHub-Monitor/1', 'Cache-Control': 'no-cache' }, timeout: 12000, rejectUnauthorized: false }, res => {
-      resolve({ code: res.statusCode, ms: Date.now() - t0 }); res.resume(); r.destroy(); });
+    const r = lib.get(url, { headers: { 'User-Agent': 'TT-DevHub-Monitor/1', 'Cache-Control': 'no-cache' }, timeout: local ? 8000 : 12000, rejectUnauthorized: false, ...(local ? { lookup: LOCAL_LOOKUP, agent: false } : {}) }, res => {
+      if (!local) { resolve({ code: res.statusCode, ms: Date.now() - t0 }); res.resume(); r.destroy(); return; }
+      const ms = Date.now() - t0, parts = []; let n = 0; // local: keep a fingerprint of the page, to tell the real site from the web server's catch-all page
+      const done = () => { resolve({ code: res.statusCode, ms, fp: res.statusCode + ':' + (res.headers.location || '') + ':' + require('crypto').createHash('sha1').update(Buffer.concat(parts)).digest('hex') }); r.destroy(); };
+      res.on('data', b => { if (n < 4096) { parts.push(b.subarray(0, 4096 - n)); n += b.length; } if (n >= 4096) done(); }); res.on('end', done); res.on('error', done); });
     r.on('timeout', () => r.destroy(Object.assign(new Error('timeout'), { code: 'TIMEOUT' })));
     r.on('error', e => resolve({ code: 0, ms: null, err: String(e.code || e.message).slice(0, 40) }));
   });
@@ -2292,6 +2296,7 @@ function checkSite(url) { // plain http(s) GET of the home page: status code + t
 const siteLevel = c => !c.code || c.code >= 500 ? 'down' : (c.code < 400 || c.code === 401 || c.code === 403) ? 'up' : 'warn';
 const siteOk = c => siteLevel(c) !== 'down';
 let checking = false;
+const SITE_DOWN_AFTER = 5; // consecutive failed 1-minute checks before a site counts as down (and alerts)
 async function monitorTick() {
   if (checking) return; checking = true;
   try {
@@ -2300,25 +2305,40 @@ async function monitorTick() {
     for (const a of d.apps) for (const u of a.urls || []) { const h = u.url.replace(/^https?:\/\//, ''); if (!h.startsWith('*.')) urls.set(h, { url: u.url, app: a.name }); }
     for (const x of d.dead) { const h = x.url.replace(/^https?:\/\//, ''); if (!h.startsWith('*.') && !urls.has(h)) urls.set(h, { url: x.url, app: null }); }
     const list = [...urls.entries()];
-    const now = Date.now();
+    const now = Date.now(), downs = [], ups = [];
     for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(async ([h, x]) => {
-      const c = await checkSite(x.url), ok = siteOk(c);
+      let c = await checkSite(x.url), ok = siteOk(c), edge = null;
+      if (!ok && !/ENOTFOUND|EAI_AGAIN|CERT|SSL/i.test(c.err || '')) { // public check failed (not DNS / certificate): does this server itself still serve THIS site?
+        const o = await checkSite(x.url, true);
+        if (siteOk(o) && o.code < 400) { const p = await checkSite(x.url.replace(/^(https?:\/\/)[^/]+/, '$1devhub-probe.invalid'), true); if (p.fp !== o.fp) edge = o; } }
       const s = mon.sites[h] ||= { url: x.url, hist: [], fails: 0, state: null };
-      s.url = x.url; s.app = x.app; s.last = { ...c, at: now, level: siteLevel(c) };
-      s.hist.push([now, c.code, c.ms]); while (s.hist.length && s.hist[0][0] < now - 864e5) s.hist.shift();
+      s.url = x.url; s.app = x.app;
+      if (edge) { // the site works here; only the outside path (CDN / Cloudflare / network) failed → not counted as down, no alert
+        s.last = { ...c, at: now, level: 'edge', origin: { code: edge.code, ms: edge.ms } };
+        s.hist.push([now, edge.code, edge.ms, 'o']);
+        if (now - (s.edgeEv || 0) > 3600e3) { s.edgeEv = now; monEvent({ type: 'site-edge', host: h, msg: `${h}: public check failed (${c.code || c.err || 'no response'}) but this server serves it fine (${edge.code}) — CDN/Cloudflare path` }); }
+        ok = true; c = { ...c, code: edge.code, ms: edge.ms };
+      } else { s.last = { ...c, at: now, level: siteLevel(c) }; s.hist.push([now, c.code, c.ms]); }
+      while (s.hist.length && s.hist[0][0] < now - 864e5) s.hist.shift();
       if (ok) {
         if (s.state === 'down') { const dur = now - (s.since || now); monEvent({ type: 'site-up', host: h, msg: `${h} is back up (${c.code}) after ${Math.max(1, Math.round(dur / 60e3))} min` });
-          monNotify({ title: `✓ ${h} is back up`, body: `Was down for ${Math.max(1, Math.round(dur / 60e3))} min · now ${c.code} in ${c.ms} ms`, url: '/#apps', tag: 'site-' + h }); }
-        if (s.state !== 'up') s.since = now; s.state = 'up'; s.fails = 0;
+          if (s.alerted) ups.push({ h, dur, c }); }
+        if (s.state !== 'up') s.since = now; s.state = 'up'; s.fails = 0; s.alerted = false;
       } else {
         s.fails++;
         if (s.state === null) { s.state = 'down'; s.since = now; } // first look: no alert for sites that were already down
-        else if (s.state === 'up' && s.fails >= 2) { s.state = 'down'; s.since = now - 60e3;
+        else if (s.state === 'up' && s.fails >= SITE_DOWN_AFTER) { s.state = 'down'; s.since = now - (SITE_DOWN_AFTER - 1) * 60e3; s.alerted = true;
           monEvent({ type: 'site-down', host: h, msg: `${h} is down (${c.code || c.err || 'no response'})` });
-          monNotify({ title: `🔴 ${h} is down`, body: `${c.code ? 'HTTP ' + c.code : c.err || 'No response'}${x.app ? ' · served by ' + x.app : ''}`, url: '/#apps', tag: 'site-' + h }); }
+          downs.push({ h, c, app: x.app }); }
       }
       if (x.url.startsWith('https://') && (!s.ssl || now - (s.sslAt || 0) > 6 * 3600e3)) { s.sslAt = now; const ssl = await sslDays(h); if (ssl) s.ssl = ssl; }
     }));
+    // one notification per check round (not one per address): www + bare domain + sister sites going down together = 1 alert
+    const why = c => c.code ? 'HTTP ' + c.code : c.err || 'No response';
+    if (downs.length === 1) { const d = downs[0]; monNotify({ title: `🔴 ${d.h} is down`, body: `${why(d.c)} for ${SITE_DOWN_AFTER}+ min${d.app ? ' · served by ' + d.app : ''}`, url: '/#apps', tag: 'site-' + d.h }); }
+    else if (downs.length) monNotify({ title: `🔴 ${downs.length} sites down on ${SERVER_NAME}`, body: `${downs.map(d => d.h).join(', ').slice(0, 300)} · ${SITE_DOWN_AFTER}+ min`, url: '/#apps', tag: 'sites-down-' + SERVER_NAME });
+    if (ups.length === 1) { const u = ups[0]; monNotify({ title: `✓ ${u.h} is back up`, body: `Was down for ${Math.max(1, Math.round(u.dur / 60e3))} min · now ${u.c.code} in ${u.c.ms} ms`, url: '/#apps', tag: 'site-' + u.h }); }
+    else if (ups.length) monNotify({ title: `✓ ${ups.length} sites back up on ${SERVER_NAME}`, body: ups.map(u => u.h).join(', ').slice(0, 300), url: '/#apps', tag: 'sites-down-' + SERVER_NAME });
     for (const h of Object.keys(mon.sites)) if (!urls.has(h) && now - ((mon.sites[h].last || {}).at || 0) > 10 * 60e3) delete mon.sites[h];
     monDirty = true;
   } catch (e) { console.error('[monitor]', e.message); }
@@ -2366,7 +2386,7 @@ setTimeout(() => { try { securityScan(); } catch {} }, 20000).unref();
 function siteView(h, s) {
   const day = s.hist, okN = day.filter(x => x[1] > 0 && x[1] < 500).length;
   const msVals = day.filter(x => x[2] != null).slice(-60);
-  return { host: h, url: s.url, app: s.app || null, state: s.state === 'up' && s.last && s.last.level === 'warn' ? 'warn' : s.state, since: s.since || null, code: s.last ? s.last.code : null, ms: s.last ? s.last.ms : null, err: s.last ? s.last.err || null : null,
+  return { host: h, url: s.url, app: s.app || null, state: s.state === 'up' && s.last && s.last.level === 'warn' ? 'warn' : s.state, edge: !!(s.last && s.last.level === 'edge'), since: s.since || null, code: s.last ? s.last.code : null, ms: s.last ? s.last.ms : null, err: s.last ? s.last.err || null : null,
     at: s.last ? s.last.at : null, up24: day.length ? Math.round(okN / day.length * 1000) / 10 : null, avg: msVals.length ? Math.round(msVals.reduce((a, x) => a + x[2], 0) / msVals.length) : null,
     spark: day.slice(-60).map(x => x[2] == null || !(x[1] > 0 && x[1] < 500) ? null : x[2]), ssl: s.ssl ? { days: Math.floor((s.ssl.until - Date.now()) / 864e5), issuer: s.ssl.issuer } : null };
 }
