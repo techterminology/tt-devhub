@@ -3730,7 +3730,7 @@ document.addEventListener('keydown',ev=>{if(ev.key==='/'&&document.activeElement
 const STT_PY = path.join(ROOT, 'stt', 'venv', 'bin', 'python3'), STT_WORKER = path.join(ROOT, 'stt', 'worker.py');
 let sttW = null;
 function sttWorker() {
-  if (sttW && !sttW.dead) { clearTimeout(sttW.idle); sttW.idle = setTimeout(() => { try { sttW.ch.kill(); } catch {} }, 10 * 60e3); return sttW; }
+  if (sttW && !sttW.dead) { clearTimeout(sttW.idle); sttW.idle = setTimeout(() => { try { sttW.ch.kill(); } catch {} }, STT_IDLE); return sttW; }
   if (!fs.existsSync(STT_PY) || !fs.existsSync(STT_WORKER)) throw err(501, 'speech-to-text is not installed on the hub');
   const ch = spawn(STT_PY, [STT_WORKER], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, OMP_NUM_THREADS: '3' } });
   const w = sttW = { ch, pending: new Map(), buf: '', ready: null, dead: false };
@@ -3739,22 +3739,27 @@ function sttWorker() {
     if (j.ready) { w.readyOk(); continue; } const p = w.pending.get(j.id); if (p) { w.pending.delete(j.id); j.error ? p.no(new Error(j.error)) : p.ok(j); } } });
   ch.stderr.on('data', () => {});
   ch.on('exit', () => { w.dead = true; for (const p of w.pending.values()) p.no(new Error('speech worker stopped')); w.pending.clear(); if (sttW === w) sttW = null; });
-  w.idle = setTimeout(() => { try { ch.kill(); } catch {} }, 10 * 60e3);
+  w.idle = setTimeout(() => { try { ch.kill(); } catch {} }, STT_IDLE);
   return w;
 }
-const sttRate = new Map();
+const STT_IDLE = 30 * 60e3; // keep the speech model loaded for 30 min after the last use
+const sttRate = new Map(), sttPartRate = new Map();
+// the phone calls this the moment the mic is pressed, so the speech model is loading while you speak (not after)
+route('POST', /^\/api\/stt\/warm$/, async () => { try { sttWorker(); return { ok: true }; } catch (e) { return { ok: false }; } });
 route('POST', /^\/api\/stt$/, async (req, m, url, u) => {
-  const now = Date.now(), r = (sttRate.get(u.username) || []).filter(t => t > now - 60e3); if (r.length >= 12) throw err(429, 'too many voice messages — wait a minute'); r.push(now); sttRate.set(u.username, r);
-  const b = await readBody(req, 16e6), data = Buffer.from(String(b.audio || '').replace(/^data:[^,]*,/, ''), 'base64');
+  const b = await readBody(req, 16e6), partial = !!b.partial, rm = partial ? sttPartRate : sttRate;
+  const now = Date.now(), r = (rm.get(u.username) || []).filter(t => t > now - 60e3); if (r.length >= (partial ? 40 : 12)) throw err(429, 'too many voice messages — wait a minute'); r.push(now); rm.set(u.username, r);
+  const data = Buffer.from(String(b.audio || '').replace(/^data:[^,]*,/, ''), 'base64');
   if (data.length < 800) throw err(400, 'no audio received'); if (data.length > 11e6) throw err(413, 'recording is too long (max ~3 minutes)');
   const ext = /mp4|m4a|aac/.test(String(b.type)) ? 'mp4' : /ogg/.test(String(b.type)) ? 'ogg' : 'webm';
   const f = path.join(os.tmpdir(), `tt-stt-${newSecret(6)}.${ext}`); await fsp.writeFile(f, data, { mode: 0o600 });
   try {
     const w = sttWorker(); await w.ready;
     const id = newSecret(6), lang = ['gu', 'hi', 'en'].includes(b.lang) ? b.lang : null;
-    const res = await new Promise((ok, no) => { w.pending.set(id, { ok, no }); w.ch.stdin.write(JSON.stringify({ id, file: f, lang }) + '\n'); setTimeout(() => { if (w.pending.delete(id)) no(new Error('transcription timed out')); }, 150e3); });
-    audit(u, 'voice', { secs: res.secs, lang: res.lang, chars: res.text.length });
-    return { text: res.text, lang: res.lang, secs: res.secs };
+    const from = Math.max(0, Math.min(Number(b.from) || 0, 400)), prev = String(b.prev || '').slice(-200);
+    const res = await new Promise((ok, no) => { w.pending.set(id, { ok, no }); w.ch.stdin.write(JSON.stringify({ id, file: f, lang, from, partial, prev }) + '\n'); setTimeout(() => { if (w.pending.delete(id)) no(new Error('transcription timed out')); }, 150e3); });
+    if (!partial) audit(u, 'voice', { secs: res.secs, audio: res.dur, from, lang: res.lang, chars: res.text.length });
+    return { text: res.text, lang: res.lang, secs: res.secs, upto: res.upto, dur: res.dur };
   } finally { fsp.unlink(f).catch(() => {}); }
 });
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="DevHub"><meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#1f1e1d" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/icon-192.png?v=2" sizes="192x192"><link rel="icon" href="/favicon-32.png?v=2" sizes="32x32"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2"><link rel="manifest" href="/manifest.webmanifest?v=2">
@@ -179,7 +179,7 @@ pre{margin:0;padding:11px 13px;overflow:auto;font:12.5px/1.55 ui-monospace,SFMon
 .tool>summary::-webkit-details-marker{display:none}.tool>summary:hover{background:var(--hover)}
 .tool .tic{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;background:var(--card2);color:var(--acc2);flex:none}
 .tool .nm{font-weight:600}.tool .ds{color:var(--dim);font:12px ui-monospace,Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
-.tool .st{font-size:11px;color:var(--dim);display:flex;align-items:center;gap:5px}.tool .st::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--warn)}
+.tool .nm{min-width:0;max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none}.tool .st{flex:none;font-size:11px;color:var(--dim);display:flex;align-items:center;gap:5px}.tool .st::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--warn)}
 .tool.ok .st::before{background:var(--ok)}.tool.err .st::before{background:var(--bad)}.tool.err .st{color:var(--bad-ink)}
 .tool .bd{border-top:1px solid var(--line);max-height:440px;overflow:auto;background:var(--code)}
 .tool .bd pre{white-space:pre-wrap;word-break:break-word}.tool .lbl{font-size:11px;color:var(--dim);padding:7px 13px 0}
@@ -214,7 +214,13 @@ pre{margin:0;padding:11px 13px;overflow:auto;font:12.5px/1.55 ui-monospace,SFMon
 .wtxt{flex:1 1 100%;font-size:14px;line-height:1.45;color:var(--ink);padding:2px 0 4px;max-height:4.4em;overflow:hidden;display:flex;flex-wrap:wrap;align-content:flex-end}
 .wtxt .wint{color:var(--mute)}.wtxt .wph{color:var(--dim);font-style:italic}
 @media(max-width:900px){.comp .wave{background:var(--acc-bg);border-radius:18px;padding:8px 12px;margin:2px 2px 4px}.wtxt{font-size:16px}.wave canvas{height:28px}.comp .mic.on{background:var(--bad);border-color:var(--bad);color:#fff}}.wave[hidden]{display:none}
+@media(max-width:900px){.comp:has(.wave:not([hidden])) textarea{max-height:44px!important;overflow:hidden}.comp.multi textarea{order:0;flex:1 1 100%;max-height:38dvh;padding:10px 12px 2px!important}.comp.multi .mic{margin-left:auto}}
 .wave canvas{flex:1;min-width:0;height:36px;display:block}
+.wbtn{flex:none;width:30px;height:30px;border-radius:50%;border:1px solid var(--line2);background:var(--card);color:var(--mute);display:grid;place-items:center;cursor:pointer;padding:0}
+.wbtn.wok{background:var(--acc);border-color:var(--acc);color:#fff}.wbtn:hover{filter:brightness(.97)}
+.wave.busy canvas,.wave.busy .wbtn,.wave.busy .wtime{opacity:.35;pointer-events:none}
+.wave.busy .wph::before{content:"";display:inline-block;width:11px;height:11px;margin-right:7px;border:2px solid var(--acc);border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite;vertical-align:-1px}
+@media(max-width:900px){.wbtn{width:36px;height:36px}}
 .wdot{width:9px;height:9px;border-radius:50%;background:var(--bad);flex:none;animation:blink 1s steps(1) infinite}
 .wtime{font:12px ui-monospace,Menlo,monospace;color:var(--mute);flex:none;min-width:34px;text-align:right}
 .perm{border:1px solid rgba(var(--acc-rgb),.45);background:var(--card);border-radius:13px;padding:12px 14px;box-shadow:0 0 0 3px rgba(var(--acc-rgb),.08)}
@@ -2016,7 +2022,7 @@ function toolHtml(m){const inp=parseJ(m.text)||{},n=m.name;let desc='',body='';c
   else if(n==='TodoWrite'){desc=`${(inp.todos||[]).filter(t=>t.status==='completed').length}/${(inp.todos||[]).length} done`;body=`<div class="todo">${(inp.todos||[]).map(t=>`<div class="${t.status==='completed'?'done':''}">${t.status==='completed'?'☑':t.status==='in_progress'?'◐':'☐'} ${esc(t.content||t.activeForm||'')}</div>`).join('')}</div>`}
   else if(n==='Task'||n==='Agent'){desc=inp.description||'';body=`<pre style="white-space:pre-wrap">${esc(inp.prompt||'')}</pre>`}
   else{desc=Object.values(inp).filter(v=>typeof v==='string').join(' · ').slice(0,160);body=`<pre>${esc(JSON.stringify(inp,null,2)||m.text)}</pre>`}
-  return `<details class="tool" data-tid="${esc(m.tid||'')}"><summary><span class="tic">${ic(TOOL_IC[n]||'zap','sm')}</span><span class="nm">${esc(n)}</span><span class="ds">${esc(desc)}</span><span class="st">running</span></summary><div class="bd">${body}<div class="res"></div></div></details>`}
+  return `<details class="tool" data-tid="${esc(m.tid||'')}"><summary><span class="tic">${ic(TOOL_IC[n]||'zap','sm')}</span><span class="nm" title="${esc(n)}">${esc(String(n).replace(/^mcp__(.+?)__/,(_,a)=>a.replace(/[-_]/g,' ')+' · ').replace(/_/g,' '))}</span><span class="ds">${esc(desc)}</span><span class="st">running</span></summary><div class="bd">${body}<div class="res"></div></div></details>`}
 function attachResult(m,box){const card=m.tid&&[...box.querySelectorAll('.tool')].reverse().find(c=>c.dataset.tid===m.tid);if(!card)return false;
   card.classList.add(m.err?'err':'ok');card.querySelector('.st').textContent=m.err?'error':'done';const t=String(m.text||'').trim();
   card.querySelector('.res').innerHTML=t?`<div class="lbl">${m.err?'Error':'Output'}</div><pre>${esc(t)}</pre>`:'';return true}
@@ -2059,7 +2065,7 @@ V.code=async arg=>{
      <div class="chat"><div class="chead"><button class="iconbtn" id="cback" style="display:none">${ic('back')}</button><div style="flex:1;min-width:0"><div class="ti" id="cti"></div><div class="su" id="csu"></div><div class="cpm" id="cpm"></div></div><div class="cright"><div class="cring" id="cring" hidden></div><div id="cact" style="display:flex;gap:4px"></div><button class="iconbtn cmore" id="cmore" title="More">${ic('more')}</button></div></div>
       <div class="cscroll" id="cscroll"><div class="msgs" id="msgs"></div></div>
       <div class="compwrap"><div id="cbanner"></div><div id="cqueue"></div><div class="cstatus" id="cstatus"></div><div id="ccoach"></div>
-       <div class="comp" id="comp"><div class="atray" id="atray" hidden></div><textarea id="ta" rows="2"></textarea><div class="wave" id="wave" hidden><span class="wdot"></span><canvas id="wavec"></canvas><span class="wtime" id="wtime">0:00</span><div class="wtxt" id="wtxt"><span class="wph">Listening… start speaking</span></div></div>
+       <div class="comp" id="comp"><div class="atray" id="atray" hidden></div><textarea id="ta" rows="2"></textarea><div class="wave" id="wave" hidden><span class="wdot"></span><canvas id="wavec"></canvas><span class="wtime" id="wtime">0:00</span><button type="button" class="wbtn wx" id="wcancel" title="Cancel — discard this recording">${ic('x','sm')}</button><button type="button" class="wbtn wok" id="wdone" title="Done — stop and turn it into text">${ic('check','sm')}</button><div class="wtxt" id="wtxt"><span class="wph">Listening… start speaking</span></div></div>
         <div class="cbar"><button class="attb" id="attb" type="button" title="Attach images, documents or any file (or paste / drop them here)">${ic('clip')}</button><button class="attb coachb" id="coachb" type="button" title="✨ Check my prompt — Claude suggests a clearer version">${ic('sparkle')}</button><input type="file" id="afile" multiple hidden><input class="chip cwd" id="cwd" list="cwds" placeholder="Working folder"><datalist id="cwds"></datalist>
          <button class="chip optsb" id="optsb" type="button">${ic('sliders','sm')}<span id="optsl"></span></button><select class="chip" id="model" title="Model"></select><select class="chip" id="mode" title="Permission mode"></select><select class="chip" id="effort" title="Effort"></select>
          <button class="mic" id="micb" title="Speak in Gujarati, Hindi or English — it stops by itself when you pause">${ic('mic')}</button><button class="send stop" id="stopb" title="Stop Claude (also clears the queue)" style="display:none">${ic('stop')}</button><button class="send" id="send" title="Send (Enter)">${ic('up')}</button></div></div><div class="chint"><kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · paste or drop images & files to attach</div></div><div class="dropov">${ic('clip')}&nbsp; Drop files to attach</div></div></div>`;
@@ -2121,7 +2127,7 @@ function setupAttach(){const inp=$('#afile'),chat=$('#codeview .chat');$('#attb'
 const readB64=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).replace(/^data:[^,]*,/,''));r.onerror=()=>no(new Error('could not read '+f.name));r.readAsDataURL(f)});
 async function packAtt(){const L=(C&&C.att)||[];if(!L.length)return null;return Promise.all(L.map(async a=>({name:a.name,type:a.type,data:await readB64(a.file)})))}
 function clearAtt(){const L=(C&&C.att)||[];C.att=[];drawTray();return L.map(a=>({name:a.name,type:a.type,size:a.size,url:a.url}))}
-function autosize(){const ta=$('#ta');if(!ta)return;ta.style.height='auto';ta.style.height=Math.min(280,ta.scrollHeight)+'px'}
+function autosize(){const ta=$('#ta');if(!ta)return;ta.style.height='auto';const c=ta.closest('.comp');if(c){if(!ta.value||innerWidth>900)c.classList.remove('multi');else if(!c.classList.contains('multi')&&ta.scrollHeight>62)c.classList.add('multi');ta.style.height='auto'}ta.style.height=Math.min(280,ta.scrollHeight)+'px'}
 async function refreshCList(){try{let mt;[C.sess,C.jobs,,mt]=await Promise.all([api('/api/sessions'),api('/api/jobs'),loadProjects(),isMkt()?{}:api('/api/session-meta?on='+encodeURIComponent(SRV)).catch(()=>({}))]);SMETA[SRV]=mt||{};sessionsCache=C.sess;drawCList();
   const cw=[...new Set([...(isAdm()?[]:(ME.folders[SRV]||[])),...C.sess.map(s=>s.cwd).filter(Boolean)])];if($('#cwds'))$('#cwds').innerHTML=cw.map(c=>`<option value="${esc(c)}">`).join('')}catch{}}
 const PHONE=()=>matchMedia('(max-width:900px)').matches;
@@ -2195,7 +2201,7 @@ function drawCList(){if(!C||!$('#citems'))return;const q=($('#cq').value||'').to
 function canSendHere(){return C.id?can('chat'):can('new')}
 function lockComposer(){const ok=canSendHere();$('#ta').disabled=!ok;$('#send').disabled=!ok;
   const touch=matchMedia('(pointer:coarse)').matches;
-  $('#ta').placeholder=ok?(C.id?(touch?'Reply or hold 🎤 to talk':'Reply…  (Enter to send · Shift+Enter new line)'):isMkt()?'Ask for a blog post, captions, keywords, an SEO audit…':'Describe what Claude should build or fix…'):'Your account can view this chat but not send messages.'}
+  $('#ta').placeholder=ok?(C.id?(touch?'Reply…':'Reply…  (Enter to send · Shift+Enter new line)'):isMkt()?'Ask for a blog post, captions, keywords, an SEO audit…':'Describe what Claude should build or fix…'):'Your account can view this chat but not send messages.'}
 const MKT_TEMPLATES=[
   ['Blog post outline','Write a detailed SEO blog post outline about: [topic]. Include a title, H2/H3 headings, target keywords and a meta description.'],
   ['SEO meta tags','Write 3 options for an SEO meta title (max 60 characters) and meta description (max 155 characters) for this page: [URL or description].'],
@@ -2323,32 +2329,48 @@ const serverVoice=SR=>!SR||localStorage.getItem('devhub-voice')==='server'||(mat
 const blobB64=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).replace(/^data:[^,]*,/,''));r.onerror=()=>no(new Error('could not read the recording'));r.readAsDataURL(b)});
 async function startRecorder(mb,ta){
   if(!navigator.mediaDevices||!window.MediaRecorder){toast('This browser cannot record audio — use the 🎤 on your keyboard');return}
+  post('/api/stt/warm',{}).catch(()=>{}); // load the speech model while you speak
   let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}
   catch(e){toast(e&&e.name==='NotAllowedError'?'Microphone is blocked — allow it for this app in Settings (iPhone: Settings → Safari → Microphone, or the app’s site settings)':'Could not open the microphone');return}
   const type=['audio/webm;codecs=opus','audio/mp4','audio/webm','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))||'';
   let mr;try{mr=new MediaRecorder(stream,type?{mimeType:type}:{})}catch(e){stream.getTracks().forEach(t=>t.stop());toast('Recording is not supported here');return}
   const chunks=[],ph=ta.placeholder,base=ta.value&&!/\s$/.test(ta.value)?ta.value+' ':ta.value;let heard=false,loud=Date.now(),t0=Date.now(),done=false,aborted=false,endOk;
   const ctl={slow:true,ended:new Promise(o=>endOk=o)};
+  // live text: while you speak, finished parts of the recording are turned into text in the background (shown at once),
+  // so after you stop only the last few seconds are left to transcribe
+  let said='',from=0,inflight=null,lastPart=0,partsOff=false;
+  const mime=()=>mr.mimeType||type||'audio/webm';
+  const showLive=()=>{ta.value=base+said;autosize();ta.scrollTop=ta.scrollHeight;const w=wt();if(w)w.innerHTML=said?`<span>${esc(said.slice(-260))}</span><span class="wint"> …</span>`:'<span>Listening… tap ✓ when you are done</span>'};
+  const sendPart=()=>{lastPart=Date.now();const blob=new Blob(chunks,{type:mime()});
+    inflight=blobB64(blob).then(a=>post('/api/stt',{audio:a,type:blob.type,from,prev:said,partial:true})).then(r=>{
+      if(aborted)return;const t=String(r.text||'').replace(/\s+/g,' ').trim();if(t)said+=(said?' ':'')+t;if(r.upto>from)from=r.upto;if(t&&!done)showLive()})
+      .catch(()=>{partsOff=true}).finally(()=>{inflight=null})};
   let ac=null,an=null,buf=null;try{ac=new (window.AudioContext||window.webkitAudioContext)();an=ac.createAnalyser();an.fftSize=512;ac.createMediaStreamSource(stream).connect(an);buf=new Uint8Array(512)}catch{}
   window.__wlevel=()=>{if(!an)return .15+.08*Math.sin(Date.now()/160);an.getByteTimeDomainData(buf);let q=0;for(const v of buf){const x=(v-128)/128;q+=x*x}return Math.min(1,Math.sqrt(q/buf.length)*4.5)};
   const wt=()=>$('#wtxt');
   // stops by itself after a pause (3.5 s of quiet after you spoke), 10 s of nothing, or 3 minutes
-  const iv=setInterval(()=>{const l=window.__wlevel();if(l>.13){if(!heard&&wt())wt().innerHTML='<span>Listening… pause or tap 🎤 when you are done</span>';heard=true;loud=Date.now()}
-    const n=Date.now();if(n-t0>180000||(heard&&n-loud>3500)||(!heard&&n-t0>10000))ctl.finish()},150);
+  const iv=setInterval(()=>{const l=window.__wlevel();if(l>.13){if(!heard)showLive();heard=true;loud=Date.now()}
+    const n=Date.now();if(heard&&!partsOff&&!inflight&&chunks.length&&n-lastPart>5000&&n-t0>6000)sendPart();
+    if(n-t0>180000||(heard&&n-loud>3500)||(!heard&&n-t0>10000))ctl.finish()},150);
   ctl.finish=()=>{if(done)return;done=true;clearInterval(iv);try{mr.stop()}catch{stopAll()}};
-  ctl.abort=()=>{aborted=true;ctl.finish()};
-  const stopAll=()=>{stream.getTracks().forEach(t=>t.stop());if(ac)ac.close().catch(()=>{});window.__wlevel=null;stopWave();mb.classList.remove('on');rec=null};
+  ctl.abort=ctl.cancel=()=>{aborted=true;ta.value=base.replace(/\s+$/,'');autosize();ctl.finish()};
+  const busy=on=>{const w=$('#wave');if(w)w.classList.toggle('busy',on)};
+  const stopAll=()=>{stream.getTracks().forEach(t=>t.stop());if(ac)ac.close().catch(()=>{});window.__wlevel=null;if(navigator.vibrate)navigator.vibrate(10);
+    if(aborted||!heard)stopWave();mb.classList.remove('on');rec=null};
   mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   mr.onstop=async()=>{stopAll();
     if(aborted||!chunks.length||!heard){ta.placeholder=ph;if(!aborted&&!heard)toast('Didn’t hear anything — try again, a little closer to the phone');endOk();return}
-    mb.classList.add('busy');ta.placeholder='Turning your voice into text…';
-    try{const blob=new Blob(chunks,{type:mr.mimeType||type||'audio/webm'});const r=await post('/api/stt',{audio:await blobB64(blob),type:blob.type});
-      const txt=String(r.text||'').replace(/\s+/g,' ').trim();if(txt){ta.value=base+txt;autosize();ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}else toast('Could not make out any words — try again')}
-    catch(e){toast(e.message)}finally{mb.classList.remove('busy');ta.placeholder=ph;endOk()}};
+    mb.classList.add('busy');busy(true);ta.placeholder='Turning your voice into text…';const w=wt();if(w)w.innerHTML=`${said?`<span>${esc(said.slice(-260))}</span> `:''}<span class="wph">Finishing the text…</span>`;
+    try{if(inflight)await inflight.catch(()=>{});
+      const blob=new Blob(chunks,{type:mime()});const r=await post('/api/stt',{audio:await blobB64(blob),type:blob.type,from,prev:said});
+      const t=String(r.text||'').replace(/\s+/g,' ').trim(),txt=(said+(said&&t?' ':'')+t).trim();
+      if(txt){ta.value=base+txt;autosize();if(!matchMedia('(pointer:coarse)').matches){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)}}else toast('Could not make out any words — try again')}
+    catch(e){if(said){ta.value=base+said;autosize()}toast(e.message)}finally{mb.classList.remove('busy');busy(false);stopWave();ta.placeholder=ph;endOk()}};
   try{mr.start(1000)}catch(e){stopAll();toast('Could not start recording');return}
-  rec=ctl;mb.classList.add('on');ta.placeholder='Recording…';startWave();
+  rec=ctl;mb.classList.add('on');ta.placeholder='Recording…';startWave();if(navigator.vibrate)navigator.vibrate(15);
   setTimeout(()=>{if(wt())wt().innerHTML='<span class="wph">Recording… start speaking</span>'},50)}
 function setupVoice(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;const mb=$('#micb');if(!mb)return;
+  {const wc=$('#wcancel'),wd=$('#wdone');if(wc)wc.onclick=()=>{if(rec)(rec.cancel||rec.abort)()};if(wd)wd.onclick=()=>{if(rec)rec.finish()}}
   mb.onclick=()=>{if(rec){rec.finish();return}
     const ta=$('#ta');if(ta.disabled)return;
     if(serverVoice(SR))return startRecorder(mb,ta);
@@ -2380,6 +2402,7 @@ function setupVoice(){const SR=window.SpeechRecognition||window.webkitSpeechReco
     // stop: ask the browser politely; if it doesn't end within 1.5 s (some phones keep listening), abort and free the mic ourselves
     ctl.finish=()=>{if(done||stopping&&force)return;stopping=true;if(!active){commit();return cleanup()}try{r.stop()}catch{}force=setTimeout(()=>{try{r.abort()}catch{}commit();cleanup()},1500)};
     ctl.abort=()=>{stopping=true;try{r&&r.abort()}catch{}commit();cleanup()};
+    ctl.cancel=()=>{stopping=true;heard=true;try{r&&r.abort()}catch{}cur='';finalTxt='';cleanup();ta.value=base.replace(/\s+$/,'');autosize()};
     // pause detection counts only NEW words — browsers keep re-sending the same interim text (and noise)
     const quiet=setInterval(()=>{const now=Date.now();if(now-t0>MAX||now-last>(heard?PAUSE:8000))ctl.finish()},300);
     try{r=make();r.start();active=true;rec=ctl;mb.classList.add('on');startWave()}catch(err){clearInterval(quiet);ta.placeholder=ph;toast('Could not start the microphone')}};
