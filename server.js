@@ -93,6 +93,30 @@ async function* lines(file) {
   const rl = readline.createInterface({ input: fs.createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
   for await (const l of rl) if (l) { try { yield JSON.parse(l); } catch {} }
 }
+// read complete JSON lines from byte start; returns the offset just past the last complete line, so a file that is
+// still being written can be continued later from there (a half-written last line is read next time)
+async function readFrom(file, start, onRec) {
+  const fh = await fsp.open(file, 'r'); const buf = Buffer.alloc(1 << 20); let pos = start, carry = null;
+  try {
+    for (;;) {
+      const { bytesRead } = await fh.read(buf, 0, buf.length, pos); if (!bytesRead) break; pos += bytesRead;
+      const data = carry ? Buffer.concat([carry, buf.subarray(0, bytesRead)]) : buf.subarray(0, bytesRead);
+      let from = 0, i;
+      while ((i = data.indexOf(10, from)) !== -1) { if (i > from) { let r; try { r = JSON.parse(data.toString('utf8', from, i)); } catch {} if (r) onRec(r); } from = i + 1; }
+      carry = from < data.length ? Buffer.from(data.subarray(from)) : null;
+    }
+  } finally { await fh.close(); }
+  return pos - (carry ? carry.length : 0);
+}
+// one async job at a time per key (two reads appending to the same cached state would double-count)
+const keyLocks = new Map();
+function withLock(key, fn) {
+  const prev = keyLocks.get(key) || Promise.resolve();
+  const run = prev.catch(() => {}).then(fn);
+  const tail = run.catch(() => {}); keyLocks.set(key, tail);
+  tail.then(() => { if (keyLocks.get(key) === tail) keyLocks.delete(key); });
+  return run;
+}
 function textOf(content) {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
@@ -227,11 +251,20 @@ setInterval(() => { if (cacheDirty) { cacheDirty = false; fsp.writeFile(CACHE_FI
 const CACHE_VER = 3; // bump when summarize() output changes
 const dayKey = ts => { const d = new Date(ts); if (isNaN(d)) return ''; return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const bucket = (s, ts) => { const k = dayKey(ts); if (!k) return null; return s.daily[k] ||= { t: 0, o: 0, p: 0, c: 0, h: Array(24).fill(0), m: {}, tn: {} }; };
-async function summarize(file) {
-  const s = { title: '', aiTitle: '', customTitle: '', firstPrompt: '', lastPrompt: '', cwd: '', branch: '', version: '',
+const sumState = new Map(); // file → { off, seen }: where the last read stopped, so a grown session is only read from there
+async function summarize(file, prev) {
+  const st0 = prev && sumState.get(file);
+  const s = st0 ? structuredClone(prev) : { title: '', aiTitle: '', customTitle: '', firstPrompt: '', lastPrompt: '', cwd: '', branch: '', version: '',
     first: null, last: null, lastReply: '', ctx: 0, prompts: 0, assistant: 0, tools: 0, models: {}, tokens: { in: 0, out: 0, cacheRead: 0, cacheWrite: 0 }, daily: {} };
-  const seen = new Set();
-  for await (const r of lines(file)) {
+  const seen = st0 ? new Set(st0.seen) : new Set();
+  let off;
+  try { off = await readFrom(file, st0 ? st0.off : 0, r => sumRec(s, seen, r)); }
+  catch (e) { sumState.delete(file); throw e; }
+  sumState.set(file, { off, seen });
+  s.title = s.customTitle || s.aiTitle || s.firstPrompt || '(untitled)';
+  return s;
+}
+function sumRec(s, seen, r) {
     if (r.type === 'custom-title') s.customTitle = r.customTitle || s.customTitle;
     else if (r.type === 'ai-title') s.aiTitle = r.aiTitle || s.aiTitle;
     else if (r.type === 'last-prompt') s.lastPrompt = r.lastPrompt || s.lastPrompt;
@@ -252,7 +285,7 @@ async function summarize(file) {
         s.tools++; const b = bucket(s, r.timestamp); if (b) { b.c++; b.tn[blk.name] = (b.tn[blk.name] || 0) + 1; }
       }
       if (Array.isArray(m.content)) { const tx = m.content.filter(b => b.type === 'text' && b.text && b.text.trim()).map(b => b.text).join(' '); if (tx) s.lastReply = clip(tx.replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '').replace(/[`*#>|_]+/g, '').replace(/\s+/g, ' ').trim(), 160); }
-      if (m.id && seen.has(m.id)) continue;
+      if (m.id && seen.has(m.id)) return;
       if (m.id) seen.add(m.id);
       s.assistant++;
       if (m.model && m.model !== '<synthetic>') s.models[m.model] = (s.models[m.model] || 0) + 1;
@@ -266,9 +299,6 @@ async function summarize(file) {
           if (m.model && m.model !== '<synthetic>') b.m[m.model] = (b.m[m.model] || 0) + (u.output_tokens || 0); }
       }
     }
-  }
-  s.title = s.customTitle || s.aiTitle || s.firstPrompt || '(untitled)';
-  return s;
 }
 
 async function listFiles(base) {
@@ -286,7 +316,12 @@ async function listFiles(base) {
 async function summaryOf(f) {
   const st = await fsp.stat(f.file);
   const sig = CACHE_VER + ':' + st.size + ':' + st.mtimeMs;
-  if (!cache[f.file] || cache[f.file].sig !== sig) { cache[f.file] = { sig, s: await summarize(f.file) }; cacheDirty = true; }
+  if (!cache[f.file] || cache[f.file].sig !== sig) await withLock('s:' + f.file, async () => {
+    const old = cache[f.file]; if (old && old.sig === sig) return;
+    const ss = sumState.get(f.file); // grew since the last read → only read the new part
+    const grew = old && old.s && ss && old.sig.startsWith(CACHE_VER + ':') && st.size >= ss.off;
+    cache[f.file] = { sig, s: await summarize(f.file, grew ? old.s : null) }; cacheDirty = true;
+  });
   return { id: f.id, project: f.project, projectLabel: projLabel(f.project), size: st.size, mtime: st.mtimeMs, ...cache[f.file].s, daily: undefined };
 }
 async function buildIndex(base = PROJECTS) {
@@ -406,13 +441,16 @@ function saveResultImages(cwd, tid, content) {
 }
 // ---------- transcript ----------
 const tcache = new Map();
-async function transcript(file) {
+function transcript(file) { return withLock('t:' + file, () => transcriptRead(file)); }
+async function transcriptRead(file) {
   const st = await fsp.stat(file), sig = st.size + ':' + st.mtimeMs;
   const c = tcache.get(file);
   if (c && c.sig === sig) return c.msgs;
-  const msgs = [], seenText = new Set();
-  for await (const r of lines(file)) {
-    if (r.isSidechain) continue;
+  const grow = c && st.size >= c.off; // the session only grows: keep what we have and read just the new lines
+  const msgs = grow ? c.msgs : [], seenText = grow ? c.seenText : new Set();
+  let off;
+  try { off = await readFrom(file, grow ? c.off : 0, r => {
+    if (r.isSidechain) return;
     const ts = r.timestamp;
     if (r.type === 'user' && r.message) {
       const content = r.message.content;
@@ -439,8 +477,8 @@ async function transcript(file) {
       }
     } else if (r.type === 'system' && r.subtype === 'compact_boundary') { const cm = r.compactMetadata || {}; msgs.push({ k: 'event', ts, text: `✨ Chat summarised${cm.preTokens ? ` (${kTok(cm.preTokens)} → ${kTok(cm.postTokens || 0)} tokens)` : ''} — older messages are no longer re-read` });
     } else if (r.type === 'custom-title') msgs.push({ k: 'event', ts, text: 'Renamed to “' + r.customTitle + '”' });
-  }
-  tcache.set(file, { sig, msgs });
+  }); } catch (e) { tcache.delete(file); throw e; }
+  tcache.delete(file); tcache.set(file, { sig, msgs, seenText, off });
   if (tcache.size > 4) tcache.delete(tcache.keys().next().value);
   return msgs;
 }
