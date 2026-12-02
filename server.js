@@ -2825,6 +2825,19 @@ setInterval(async () => { if (limSyncBusy || !Object.keys(servers).length || !(s
     const view = JSON.stringify(sharedView()); await Promise.all(names.map(n => onServer(n, ADMIN, 'POST', '/api/agent/claude-limits', view).catch(() => null)));
   } finally { limSyncBusy = false; } }, 60e3).unref();
 setTimeout(() => { if (!process.env.HUB_URL) pushPoolAll(); }, 30000).unref();
+// hub, every 3 h: warn the admin BEFORE work can stop — a server sign-in that has died or ends within 3 days, or too few saved backup accounts
+const loginWarned = {};
+async function loginWatch() {
+  if (process.env.HUB_URL) return;
+  const now = Date.now(), backups = vault().length, warn = (k, a) => { if ((loginWarned[k] || 0) > now - 20 * 3600e3) return; loginWarned[k] = now; notify(ADMIN_USERNAME, { ...a, url: '/#accounts', tag: 'login-' + k }); audit({ username: 'hub' }, 'claude-login-warning', { key: k }); };
+  for (const n of [SERVER_NAME, ...Object.keys(servers)].filter(n => n === SERVER_NAME || relayOnline(n) || !!servers[n].url)) {
+    let st; try { st = (await onServer(n, ADMIN, 'GET', '/api/agent/claude-account')).status || {}; } catch { continue; }
+    const exp = Date.parse(st.expires || '') || 0;
+    if (st.ok !== false && st.loggedIn === false && backups < 2) warn('dead-' + n, { title: `🔑 ${n}: no own Claude sign-in`, body: `${n} runs only on ${backups ? 'one saved account' : 'no saved account'} — when that hits its limit, work there waits. Connect one more account (one time, works on every server).` });
+    else if (exp && exp - now < 3 * 864e5) warn('exp-' + n, { title: `🔑 ${n}: Claude sign-in ends ${fmtIST(exp)}`, body: backups ? 'Saved accounts will take over by themselves. To keep this one too, sign in again on that server.' : 'Connect a saved account now (one time, works on every server) so work never stops.' });
+  }
+}
+setTimeout(() => { loginWatch().catch(() => {}); setInterval(() => loginWatch().catch(() => {}), 3 * 3600e3).unref(); }, 90e3).unref();
 route('POST', /^\/api\/claude-accounts\/auto$/, async (req, m, url, u) => {
   requireAdmin(u); const b = await readBody(req, 2e3);
   if (b.enabled !== undefined) settings.claudeAutoSwitch = !!b.enabled;
