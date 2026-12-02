@@ -688,7 +688,7 @@ function jobEnv(acct) { const e = {}; for (const [k, v] of Object.entries(proces
   return e; }
 // ---------- automatic account failover: accounts the hub shares with every server, and which ones are at their limit until when ----------
 var ownEmail = null, ownLoggedIn = null; // email / logged-in state of this server's own Claude login (refreshed every 30 min)
-setTimeout(function ownMail() { claudeStatus(null).then(st => { ownEmail = (st && st.email) || ownEmail; if (st && st.ok !== false && typeof st.loggedIn === 'boolean') { if (st.loggedIn && ownLoggedIn === false && authBad().own) { delete authBad().own; fs.writeFile(AUTHBAD_FILE, JSON.stringify(authBad()), { mode: 0o600 }, () => {}); } ownLoggedIn = st.loggedIn; } }).catch(() => {}).finally(() => setTimeout(ownMail, 30 * 60e3).unref()); }, 5000).unref();
+setTimeout(function ownMail() { claudeStatus(null).then(st => { ownEmail = (st && st.email) || ownEmail; if (st && st.ok !== false && typeof st.loggedIn === 'boolean') { if (st.loggedIn && authBad().own && authBad().own.at < Date.now() - 1800e3) { /* logged in again; status can say yes for a while after the token died, so not straight away */ delete authBad().own; fs.writeFile(AUTHBAD_FILE, JSON.stringify(authBad()), { mode: 0o600 }, () => {}); } ownLoggedIn = st.loggedIn; } }).catch(() => {}).finally(() => setTimeout(ownMail, 30 * 60e3).unref()); }, 5000).unref();
 const POOL_FILE = path.join(ROOT, 'claude-pool.json'), LIM_FILE = path.join(ROOT, 'claude-limits.json');
 let poolCache, limCache;
 function claudePool() { if (poolCache === undefined) { try { poolCache = JSON.parse(fs.readFileSync(POOL_FILE, 'utf8')); } catch { poolCache = { enabled: false, accounts: [] }; } } return poolCache; }
@@ -699,7 +699,9 @@ function markLimited(id, until) { const l = accLimits(); l[id] = until; for (con
 const AUTHBAD_FILE = path.join(ROOT, 'claude-authbad.json');
 let authBadCache; function authBad() { if (authBadCache === undefined) { try { authBadCache = JSON.parse(fs.readFileSync(AUTHBAD_FILE, 'utf8')); } catch { authBadCache = {}; } } return authBadCache; }
 const tokTail = t => (t ? String(t).slice(-8) : null);
-function markAuthBad(id, token) { authBad()[id] = { at: Date.now(), tail: tokTail(token) }; if (id === 'own') ownLoggedIn = false; fs.writeFile(AUTHBAD_FILE, JSON.stringify(authBad()), { mode: 0o600 }, () => {}); }
+function markAuthBad(id, token) { // job.account holds no token: look it up, so the mark is tied to this exact token
+  if (!token && id !== 'own') { const a = accountOrder().find(x => x.id === id); token = a && a.token; }
+  authBad()[id] = { at: Date.now(), tail: tokTail(token) }; if (id === 'own') ownLoggedIn = false; fs.writeFile(AUTHBAD_FILE, JSON.stringify(authBad()), { mode: 0o600 }, () => {}); }
 function isAuthBad(a) {
   if (!a) return false;
   if (a.id === 'own') { if (ownLoggedIn === false) return true; const b = authBad().own; return !!(b && b.at > Date.now() - 6 * 3600e3); }
