@@ -1956,7 +1956,7 @@ async function collectApps() {
     const argStr = [].concat(e.args || []).join(' ');
     const serves = isTunnel ? [...new Set(routes.filter(r => r.via === 'tunnel' && argStr.includes(r.config)).map(r => r.host))] : [];
     apps.push({ kind: 'pm2', id: String(x.pm_id), name: x.name, status: e.status, pid, cpu: x.monit ? x.monit.cpu : null, mem: x.monit ? x.monit.memory : null,
-      uptime: e.status === 'online' ? e.pm_uptime : null, restarts: e.restart_time || 0, cwd: e.pm_cwd || '', script: e.pm_exec_path || '',
+      uptime: e.status === 'online' ? e.pm_uptime : null, restarts: e.restart_time || 0, cwd: e.pm_cwd || '', script: e.pm_exec_path || '', node: e.node_version || null,
       ports: isTunnel ? [] : [...new Set(ports)], urls: isTunnel ? [] : urlsFor(ports), tunnel: isTunnel, serves, self: myPm !== undefined && String(x.pm_id) === String(myPm) });
   }
   const containers = [];
@@ -2097,6 +2097,205 @@ route('GET', /^\/api\/apps\/disk$/, async (req, m, url, u) => { // what fills th
   if (diskRes && Date.now() - diskRes.at < 10 * 60e3 && !url.searchParams.get('fresh')) return diskRes;
   if (!diskJob) diskJob = diskScan().then(r => { diskRes = { ...r, at: Date.now() }; return diskRes; }).finally(() => { diskJob = null; });
   return Promise.race([diskJob, sleep(20000).then(() => ({ pending: true, note: 'still measuring — ask again in a minute' }))]);
+});
+// ---- Server report (read-only): how every website/app on this server is built, where it lives, what runs it ----
+const RPT_NODE = [['next', 'Next.js'], ['nuxt', 'Nuxt'], ['@remix-run/node', 'Remix'], ['@sveltejs/kit', 'SvelteKit'], ['astro', 'Astro'], ['@angular/core', 'Angular'], ['gatsby', 'Gatsby'],
+  ['@medusajs/medusa', 'Medusa'], ['@medusajs/framework', 'Medusa'], ['@strapi/strapi', 'Strapi'], ['@nestjs/core', 'NestJS'], ['express', 'Express'], ['fastify', 'Fastify'], ['koa', 'Koa'], ['hono', 'Hono'],
+  ['react', 'React'], ['vue', 'Vue'], ['svelte', 'Svelte'], ['vite', 'Vite'], ['socket.io', 'Socket.IO'], ['ws', 'WebSocket'],
+  ['prisma', 'Prisma'], ['@prisma/client', 'Prisma'], ['drizzle-orm', 'Drizzle'], ['typeorm', 'TypeORM'], ['sequelize', 'Sequelize'], ['mongoose', 'MongoDB'], ['mongodb', 'MongoDB'],
+  ['pg', 'PostgreSQL'], ['postgres', 'PostgreSQL'], ['mysql2', 'MySQL'], ['better-sqlite3', 'SQLite'], ['sqlite3', 'SQLite'], ['redis', 'Redis'], ['ioredis', 'Redis'], ['bullmq', 'BullMQ'],
+  ['tailwindcss', 'Tailwind CSS'], ['typescript', 'TypeScript'], ['stripe', 'Stripe'], ['razorpay', 'Razorpay'], ['cashfree-pg', 'Cashfree'], ['@anthropic-ai/sdk', 'Claude API'], ['openai', 'OpenAI API']];
+const RPT_PY = [['odoo', 'Odoo'], ['django', 'Django'], ['flask', 'Flask'], ['fastapi', 'FastAPI'], ['uvicorn', 'Uvicorn'], ['gunicorn', 'Gunicorn'], ['celery', 'Celery'], ['sqlalchemy', 'SQLAlchemy'],
+  ['psycopg', 'PostgreSQL'], ['pymysql', 'MySQL'], ['redis', 'Redis'], ['torch', 'PyTorch'], ['transformers', 'Transformers'], ['streamlit', 'Streamlit']];
+const RPT_IMG = [[/odoo/, 'Odoo'], [/postgres|postgis/, 'PostgreSQL'], [/mariadb/, 'MariaDB'], [/mysql/, 'MySQL'], [/mongo/, 'MongoDB'], [/redis|valkey/, 'Redis'], [/nginx|openresty/, 'nginx'],
+  [/caddy/, 'Caddy'], [/traefik/, 'Traefik'], [/wordpress/, 'WordPress'], [/medusa/, 'Medusa'], [/n8n/, 'n8n'], [/minio/, 'MinIO'], [/elasticsearch|opensearch/, 'Search engine'],
+  [/rabbitmq/, 'RabbitMQ'], [/node/, 'Node.js'], [/python/, 'Python'], [/php/, 'PHP'], [/certbot/, 'Certbot'], [/pgadmin/, 'pgAdmin'], [/adminer/, 'Adminer'], [/grafana/, 'Grafana'], [/prometheus/, 'Prometheus']];
+const RPT_DBIMG = /postgres|postgis|mysql|mariadb|mongo|redis|valkey|clickhouse|elastic|opensearch/;
+const rdJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+const rdTxt = (f, max = 200e3) => { try { const st = fs.statSync(f); if (!st.isFile() || st.size > max) return ''; return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+const noCreds = u => String(u || '').replace(/^(https?:\/\/)[^@/]+@/, '$1').slice(0, 200); // never show tokens/passwords embedded in a git URL
+function gitInfo(dir) { // read .git directly (no git command): remote + branch + last commit time
+  for (let d = dir, i = 0; d && d !== '/' && i < 4; d = path.dirname(d), i++) {
+    let g = path.join(d, '.git');
+    try { const st = fs.statSync(g); if (st.isFile()) { const m = rdTxt(g).match(/gitdir:\s*(.+)/); if (!m) continue; g = path.resolve(d, m[1].trim()); } } catch { continue; }
+    const cfg = rdTxt(path.join(g, 'config')) || rdTxt(path.join(g, '..', '..', 'config')), head = rdTxt(path.join(g, 'HEAD')).trim();
+    const rm = cfg.match(/\[remote "origin"\][^[]*?url\s*=\s*(\S+)/);
+    let at = null; try { at = fs.statSync(path.join(g, 'index')).mtimeMs; } catch {}
+    return { root: d, remote: rm ? noCreds(rm[1]) : null, branch: head.startsWith('ref:') ? head.replace(/^ref:\s*refs\/heads\//, '') : head.slice(0, 10) || null, at };
+  }
+  return null;
+}
+function stackOf(dir) { // what a folder is built with, from its manifest files
+  const out = [], add = l => { if (l && !out.includes(l)) out.push(l); };
+  if (!dir) return { stack: out };
+  let name = null, lang = null;
+  const pkg = rdJson(path.join(dir, 'package.json'));
+  if (pkg) {
+    lang = 'Node.js'; name = pkg.name || null;
+    const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
+    for (const [k, l] of RPT_NODE) if (deps[k]) add(l);
+    if (pkg.workspaces || fs.existsSync(path.join(dir, 'turbo.json')) || fs.existsSync(path.join(dir, 'pnpm-workspace.yaml'))) add('Monorepo');
+    for (const sub of ['apps', 'packages', 'backend', 'frontend', 'storefront', 'server', 'client', 'web', 'api']) { // monorepos keep the framework one level down
+      const sp = rdJson(path.join(dir, sub, 'package.json')); if (!sp) { if (['apps', 'packages'].includes(sub)) { try { for (const s2 of fs.readdirSync(path.join(dir, sub)).slice(0, 8)) { const p2 = rdJson(path.join(dir, sub, s2, 'package.json')); if (p2) { const d2 = { ...(p2.dependencies || {}), ...(p2.devDependencies || {}) }; for (const [k, l] of RPT_NODE) if (d2[k]) add(l); } } } catch {} } continue; }
+      const d2 = { ...(sp.dependencies || {}), ...(sp.devDependencies || {}) }; for (const [k, l] of RPT_NODE) if (d2[k]) add(l);
+    }
+    if (fs.existsSync(path.join(dir, 'prisma', 'schema.prisma'))) { add('Prisma'); const pr = rdTxt(path.join(dir, 'prisma', 'schema.prisma')).match(/provider\s*=\s*"(postgresql|mysql|sqlite|mongodb|sqlserver)"/); if (pr) add({ postgresql: 'PostgreSQL', mysql: 'MySQL', sqlite: 'SQLite', mongodb: 'MongoDB', sqlserver: 'SQL Server' }[pr[1]]); }
+  }
+  const req = rdTxt(path.join(dir, 'requirements.txt')) + '\n' + rdTxt(path.join(dir, 'pyproject.toml'));
+  if (req.trim() || fs.existsSync(path.join(dir, 'manage.py'))) { lang = lang || 'Python'; const low = req.toLowerCase(); for (const [k, l] of RPT_PY) if (new RegExp('(^|[\\s"\'\\[])' + k + '\\b', 'm').test(low)) add(l); if (fs.existsSync(path.join(dir, 'manage.py'))) add('Django'); }
+  if (fs.existsSync(path.join(dir, 'odoo-bin')) || fs.existsSync(path.join(dir, 'odoo', 'release.py'))) add('Odoo');
+  const comp = rdJson(path.join(dir, 'composer.json'));
+  if (comp) { lang = lang || 'PHP'; const r = comp.require || {}; if (r['laravel/framework']) add('Laravel'); if (r['symfony/framework-bundle']) add('Symfony'); }
+  if (fs.existsSync(path.join(dir, 'wp-config.php')) || fs.existsSync(path.join(dir, 'wp-login.php'))) { lang = lang || 'PHP'; add('WordPress'); }
+  if (fs.existsSync(path.join(dir, 'go.mod'))) lang = lang || 'Go';
+  if (fs.existsSync(path.join(dir, 'Cargo.toml'))) lang = lang || 'Rust';
+  if (!lang && (fs.existsSync(path.join(dir, 'index.html')))) { lang = 'Static site'; }
+  for (const f of ['docker-compose.yml', 'docker-compose.yaml', 'compose.yml', 'compose.yaml']) if (fs.existsSync(path.join(dir, f))) { add('Docker Compose'); break; }
+  if (fs.existsSync(path.join(dir, 'Dockerfile'))) add('Dockerfile');
+  return { stack: out, lang, name };
+}
+const siteInfoCache = new Map(); // host → { at, title, icon }
+function fetchSmall(url, max, hops = 3) { // GET with redirects, capped size, for page <title> and the site icon
+  return new Promise(resolve => {
+    let u; try { u = new URL(url); } catch { return resolve(null); }
+    const lib = u.protocol === 'https:' ? require('https') : http;
+    const r = lib.get(u, { headers: { 'User-Agent': 'TT-DevHub-Report/1', Accept: '*/*' }, timeout: 7000, rejectUnauthorized: false }, res => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && hops > 0) { res.resume(); r.destroy(); return resolve(fetchSmall(new URL(res.headers.location, u).href, max, hops - 1)); }
+      if (res.statusCode >= 400) { res.resume(); r.destroy(); return resolve(null); }
+      const parts = []; let n = 0, done = false;
+      const fin = () => { if (done) return; done = true; r.destroy(); resolve({ url: u.href, type: String(res.headers['content-type'] || '').split(';')[0].trim().toLowerCase(), body: Buffer.concat(parts), cut: n >= max }); };
+      res.on('data', b => { parts.push(b); n += b.length; if (n >= max) fin(); }); res.on('end', fin); res.on('error', fin);
+    });
+    r.on('timeout', () => r.destroy()); r.on('error', () => resolve(null));
+  });
+}
+const ICON_TYPES = { png: 'image/png', ico: 'image/x-icon', svg: 'image/svg+xml', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+async function siteInfo(url) {
+  const host = url.replace(/^https?:\/\//, '').replace(/\/.*$/, ''), c = siteInfoCache.get(host);
+  if (c && Date.now() - c.at < 6 * 3600e3) return c;
+  const out = { at: Date.now(), title: null, icon: null };
+  const page = await fetchSmall('https://' + host + '/', 300e3) || await fetchSmall('http://' + host + '/', 300e3);
+  const cands = [];
+  if (page && /html/.test(page.type)) {
+    const h = page.body.toString('utf8');
+    const t = h.match(/<title[^>]*>([^<]{1,200})<\/title>/i) || h.match(/<meta\b[^>]*(?:property|name)\s*=\s*["'](?:og:site_name|og:title|application-name)["'][^>]*content\s*=\s*["']([^"']{1,200})["']/i); if (t) out.title = t[1].replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim().slice(0, 120);
+    for (const m of h.matchAll(/<link\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi)) { const tag = m[0]; if (!/rel\s*=\s*["']?[^"'>]*icon/i.test(tag)) continue; const hr = tag.match(/href\s*=\s*(?:"([^"]+)"|'([^']+)')/i); if (hr) cands.push({ href: (hr[1] || hr[2]).replace(/&amp;/g, '&'), apple: /apple/i.test(tag), size: +((tag.match(/sizes\s*=\s*["'](\d+)/i) || [])[1] || 0) }); }
+    cands.sort((a, b) => (a.apple - b.apple) || (Math.abs(a.size - 48) - Math.abs(b.size - 48)));
+  }
+  const base = page ? page.url : 'https://' + host + '/';
+  const tries = [...cands.slice(0, 3).map(c => c.href), '/favicon.ico', '/favicon.svg', '/favicon.png', '/apple-touch-icon.png'];
+  for (const t of tries) {
+    let abs; try { abs = new URL(t, base).href; } catch { continue; }
+    if (abs.startsWith('data:image/')) { if (abs.length > 60 && abs.length < 90e3) { out.icon = /;base64,/.test(abs) ? abs : 'data:image/svg+xml;base64,' + Buffer.from(decodeURIComponent(abs.replace(/^data:image\/svg\+xml(;utf8)?,/, ''))).toString('base64'); break; } continue; }
+    const f = await fetchSmall(abs, 80e3); if (!f || f.cut || f.body.length < 60) continue;
+    const b = f.body, isSvg = /<svg[\s>]/i.test(b.slice(0, 600).toString('utf8')), isImg = isSvg || (b[0] === 0x89 && b[1] === 0x50) || (b[0] === 0 && b[1] === 0 && b[2] === 1) || (b[0] === 0xff && b[1] === 0xd8) || b.slice(0, 3).toString() === 'GIF' || b.slice(8, 12).toString() === 'WEBP';
+    if (!isImg) continue; // an SPA answers every path with its index.html
+    const ext = (abs.split('?')[0].match(/\.(\w+)$/) || [])[1];
+    const type = Object.values(ICON_TYPES).includes(f.type) ? f.type : f.type === 'image/vnd.microsoft.icon' ? 'image/x-icon' : ICON_TYPES[(ext || '').toLowerCase()];
+    if (!type && !isSvg) continue;
+    out.icon = 'data:' + (isSvg ? 'image/svg+xml' : type) + ';base64,' + b.toString('base64'); break;
+  }
+  siteInfoCache.set(host, out); if (siteInfoCache.size > 300) siteInfoCache.delete(siteInfoCache.keys().next().value);
+  return out;
+}
+async function softwareVersions() {
+  const v = async (bin, args, re) => { const b = findBin(bin) || (fs.existsSync('/usr/sbin/' + bin) ? '/usr/sbin/' + bin : null); if (!b) return null; const r = await runCmd(b, args, 8000); const m = (r.out + '\n' + r.err).match(re); return m ? m[1] : null; };
+  const [docker, nginx, pm2, cloudflared, psql, compose] = await Promise.all([v('docker', ['version', '--format', '{{.Server.Version}}'], /^\s*([\d.]+)/m), v('nginx', ['-v'], /nginx\/([\d.]+)/),
+    v('pm2', ['-v'], /^\s*([\d.]+)/m), v('cloudflared', ['--version'], /version\s+([\d.]+)/), v('psql', ['--version'], /([\d.]+)/), v('docker', ['compose', 'version', '--short'], /^\s*v?([\d.]+)/m)]);
+  const osr = rdTxt('/etc/os-release'), cpu = (os.cpus()[0] || {}).model || '';
+  return { os: (osr.match(/PRETTY_NAME="?([^"\n]+)/) || [])[1] || os.type(), kernel: os.release(), cpu: cpu.replace(/\s+/g, ' ').trim(), cores: os.cpus().length, node: process.version,
+    software: Object.entries({ Docker: docker, 'Docker Compose': compose, nginx, pm2, cloudflared, PostgreSQL: psql }).filter(([, x]) => x).map(([k, x]) => ({ name: k, ver: x })) };
+}
+async function buildReport() {
+  const apps = await appsCached(0), dk = findBin('docker');
+  const dockerApps = apps.apps.filter(a => a.kind === 'docker');
+  const ins = {};
+  if (dk && dockerApps.length) {
+    const r = await runCmd(dk, ['inspect', ...dockerApps.map(a => a.id)], 20000);
+    let arr = []; try { arr = JSON.parse(r.out); } catch {}
+    for (const c of arr) { // no environment variables here: they hold passwords
+      const L = (c.Config && c.Config.Labels) || {};
+      ins[c.Id.slice(0, 12)] = { project: L['com.docker.compose.project'] || null, service: L['com.docker.compose.service'] || null, dir: L['com.docker.compose.project.working_dir'] || null,
+        files: String(L['com.docker.compose.project.config_files'] || '').split(',').filter(Boolean), restart: (c.HostConfig && c.HostConfig.RestartPolicy && c.HostConfig.RestartPolicy.Name) || null,
+        started: c.State && c.State.StartedAt, created: c.Created, networks: Object.keys((c.NetworkSettings && c.NetworkSettings.Networks) || {}),
+        mounts: (c.Mounts || []).map(m => ({ type: m.Type, src: m.Type === 'volume' ? m.Name : m.Source, dst: m.Destination, rw: m.RW })).filter(m => !/docker\.sock$|^\/etc\/(localtime|timezone)$/.test(m.dst)).slice(0, 12) };
+    }
+  }
+  const projects = new Map(), P = (key, init) => { if (!projects.has(key)) projects.set(key, { key, members: [], domains: [], stack: [], mounts: [], networks: [], ...init }); return projects.get(key); };
+  const addStack = (p, l) => { for (const x of [].concat(l || [])) if (x && !p.stack.includes(x)) p.stack.push(x); };
+  const member = a => ({ kind: a.kind, id: a.id, name: a.name, status: a.status, live: a.live, ports: a.ports || [], image: a.image || null, cpu: a.cpu ?? null, mem: a.mem ?? null, uptime: a.uptime || null, restarts: a.restarts || 0, tunnel: !!a.tunnel });
+  const addDomains = (p, a) => { for (const u of a.urls || []) if (u.via !== 'network' && !p.domains.some(d => d.url === u.url)) p.domains.push({ url: u.url, via: u.via, up: u.up, proxy: u.proxy || null, app: a.name }); };
+  const extra = []; // system services without a website
+  const homeLike = d => !d || d === '/' || d === os.homedir() || /^\/(root|home\/[^/]+)\/?$/.test(d); // a home folder is not a project: its package.json/compose files say nothing about the app
+  for (const a of apps.apps) {
+    if (a.kind === 'docker') {
+      const i = ins[a.id] || {}, img = String(a.image || '').toLowerCase();
+      const cg = i.project && i.dir && !homeLike(i.dir) ? gitInfo(i.dir) : null, croot = cg && !homeLike(cg.root) ? cg.root : i.dir; // a compose project in an app's folder joins that app's card
+      const p = P(i.project ? (croot && !homeLike(croot) ? 'dir:' + croot : 'compose:' + i.project) : 'docker:' + a.name, { type: i.project ? 'compose' : 'docker', name: i.project || a.name, folder: i.dir || null });
+      if (i.project && !p.compose) { p.compose = { project: i.project, files: i.files }; if (!p.folder) p.folder = i.dir; }
+      const m = member(a); m.service = i.service; m.restart = i.restart; m.role = RPT_DBIMG.test(img) ? 'database' : /nginx|caddy|traefik|openresty/.test(img) ? 'web server' : 'app';
+      const tag = (img.match(/:([\w.-]+)$/) || [])[1]; for (const [re, l] of RPT_IMG) if (re.test(img.replace(/:.*$/, ''))) { addStack(p, l + (tag && /^\d/.test(tag) ? ' ' + tag.replace(/-.*$/, '') : '')); break; }
+      p.members.push(m); addDomains(p, a);
+      for (const mt of i.mounts || []) if (!p.mounts.some(x => x.src === mt.src && x.dst === mt.dst)) p.mounts.push({ ...mt, container: a.name });
+      for (const n of i.networks || []) if (!p.networks.includes(n)) p.networks.push(n);
+      const ib = img.replace(/:.*$/, '').split('/').pop(), cn = a.name.toLowerCase();
+      if (!i.project && img && !/^(sha256:)?[0-9a-f]{12,}$/.test(img) && !ib.includes(cn) && !cn.includes(ib) && !RPT_IMG.some(([re]) => re.test(img.replace(/:.*$/, '')))) addStack(p, img.replace(/:.*$/, '').split('/').pop().slice(0, 30)); // unknown image: its name says what it is
+      if (i.dir && !homeLike(i.dir) && !p.git) { p.git = cg; const s = stackOf(i.dir); addStack(p, s.stack); }
+      continue;
+    }
+    if (a.kind === 'pm2' && a.tunnel) continue; // tunnels are attached to the sites they serve, below
+    if ((a.kind === 'process' || a.kind === 'systemd') && /^(nginx|apache2?|httpd|caddy|haproxy|traefik)\b/i.test(a.name)) { // the web server itself: one card listing every site it routes
+      const p = P('web:' + a.name.split(/\s/)[0].toLowerCase(), { type: 'webserver', name: a.name.split(/\s/)[0] + ' (web server)', folder: null }); addStack(p, a.name.split(/\s/)[0]);
+      const m = member(a); m.role = 'web server'; p.members.push(m); addDomains(p, a); continue; }
+    if ((a.kind === 'process' || a.kind === 'systemd') && !(a.urls || []).filter(u => u.via !== 'network').length) { extra.push(member(a)); continue; } // background services: listed compactly, not as projects
+    const cwd = homeLike(a.cwd) ? null : a.cwd;
+    const g0 = cwd ? gitInfo(cwd) : null, g = g0 && !homeLike(g0.root) ? g0 : null, root = (g && g.root) || cwd || null;
+    const p = P(root ? 'dir:' + root : a.kind + ':' + a.name, { type: a.kind === 'pm2' ? 'pm2' : 'service', name: null, folder: root });
+    if (p.type === 'compose' && p.name === (p.compose || {}).project && !p.named) p.name = null; // the app's own name beats the compose project name
+    if (g && !p.git) p.git = g;
+    const s = stackOf(cwd); addStack(p, s.lang === 'Node.js' && a.node ? 'Node.js ' + a.node.replace(/^v/, '') : s.lang); addStack(p, s.stack);
+    if (!s.lang && root && root !== a.cwd) { const s2 = stackOf(root); addStack(p, s2.lang); addStack(p, s2.stack); if (!p.name && s2.name) p.name = s2.name; }
+    if (/^Odoo/.test(a.name)) addStack(p, 'Odoo');
+    if (!p.name) { p.named = 1; p.name = (s.name && !/^(root|app|web|server|my-app|project)$/.test(s.name) ? s.name : null) || (root ? path.basename(root) : null) || ((a.urls || []).find(u => u.via !== 'network') || {}).url?.replace(/^https?:\/\/(\*\.)?/, '') || a.name; }
+    const m = member(a); m.role = a.kind === 'pm2' ? 'app' : a.kind === 'systemd' ? 'service' : 'process'; m.cwd = a.cwd || null; p.members.push(m); addDomains(p, a);
+  }
+  for (const t of apps.apps.filter(a => a.tunnel)) { // a tunnel joins the project whose site it carries
+    const p = [...projects.values()].find(p => p.domains.some(d => (t.serves || []).includes(d.url.replace(/^https?:\/\//, ''))));
+    const m = member(t); m.role = 'tunnel'; m.serves = t.serves || [];
+    if (p) { p.members.push(m); for (const d of p.domains) if ((t.serves || []).includes(d.url.replace(/^https?:\/\//, ''))) d.tunnel = t.name; }
+    else P('tunnels', { type: 'tunnels', name: 'Cloudflare tunnels', folder: null }).members.push(m);
+  }
+  for (const p of projects.values()) if (p.compose && homeLike(p.folder) && p.name === p.compose.project) {
+    const ns = p.members.map(m => m.name.replace(/^[0-9a-f]{12}_/, '')), pre = (ns[0] || '').split(/[_-]/)[0];
+    if (pre && pre.length > 2 && ns.every(n => n.startsWith(pre))) p.name = pre; }
+  for (const p of projects.values()) { p.kinds = [...new Set(p.members.filter(m => m.role !== 'tunnel').map(m => m.kind))]; delete p.named; }
+  for (const p of [...projects.values()]) if (p.type === 'docker' && !p.domains.length) { // lone containers with no website: one "Other containers" card
+    projects.delete(p.key); const o = P('containers', { type: 'containers', name: 'Other containers', folder: null });
+    for (const m of p.members) { m.stack = p.stack.slice(0, 3); o.members.push(m); } for (const x of p.mounts) o.mounts.push(x); for (const n of p.networks) if (!o.networks.includes(n)) o.networks.push(n); }
+  for (const p of projects.values()) {
+    const prox = p.domains.find(d => d.proxy); if (prox) addStack(p, 'nginx (container)');
+    if (p.domains.some(d => d.via === 'tunnel' || d.tunnel)) addStack(p, 'Cloudflare Tunnel'); else if (p.domains.some(d => d.via === 'nginx')) addStack(p, 'nginx');
+    const rank = l => /^(Next\.js|Nuxt|Medusa|NestJS|Express|Fastify|Koa|Hono|Remix|Astro|Django|Flask|FastAPI|Odoo|Laravel|Symfony|WordPress|n8n|Streamlit)/.test(l) ? 0 : /^(Node\.js|Python|PHP|Go|Rust|Static|React|Vue|Svelte|TypeScript|Vite)/.test(l) ? 1 : /^(PostgreSQL|MySQL|MariaDB|MongoDB|SQLite|Redis|Prisma|Drizzle|TypeORM|Sequelize|SQLAlchemy|MinIO)/.test(l) ? 2 : /^(nginx|Docker|Dockerfile|Cloudflare|Caddy|Traefik|Monorepo)/.test(l) ? 4 : 3;
+    p.stack = p.stack.filter(l => !p.stack.some(x => x !== l && x.startsWith(l + ' '))); // "PostgreSQL 16" makes plain "PostgreSQL" redundant
+    p.stack = p.stack.map((l, i) => [rank(l), i, l]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(x => x[2]);
+    p.status = p.members.every(m => m.status === 'online') ? 'online' : p.members.some(m => m.status === 'online') ? 'partial' : 'stopped';
+  }
+  // titles + logos of each project's main site (cached 6 h)
+  const list = [...projects.values()];
+  const q = list.filter(p => p.domains.length && p.type !== 'webserver'), lim = 6;
+  await Promise.all(Array.from({ length: lim }, async (_, k) => { for (let i = k; i < q.length; i += lim) { const p = q[i]; const ok = p.domains.filter(x => !x.url.includes('*')), d = ok.find(x => x.url.startsWith('https://')) || ok[0]; if (!d) continue;
+    try { const s = await Promise.race([siteInfo(d.url), sleep(15000).then(() => null)]); if (s) { p.title = s.title; p.icon = s.icon; } } catch {} } }));
+  const late = p => ({ webserver: 1, containers: 2, tunnels: 3 })[p.type] || 0;
+  list.sort((a, b) => late(a) - late(b) || (b.domains.length ? 1 : 0) - (a.domains.length ? 1 : 0) || String(a.name).localeCompare(String(b.name)));
+  const sw = await softwareVersions();
+  return { server: SERVER_NAME, host: os.hostname(), at: Date.now(), ...sw, mem: os.totalmem(), disk: apps.disk, uptime: os.uptime(), projects: list, services: extra, dead: apps.dead };
+}
+let reportJob = null, reportRes = null;
+route('GET', /^\/api\/apps\/report$/, async (req, m, url, u) => { // read-only; cached 5 min, built in the background
+  requireAdmin(u);
+  if (reportRes && Date.now() - reportRes.at < 5 * 60e3 && !url.searchParams.get('fresh')) return reportRes;
+  if (!reportJob) reportJob = buildReport().then(r => { reportRes = r; return r; }).finally(() => { reportJob = null; });
+  return Promise.race([reportJob, sleep(20000).then(() => ({ pending: true }))]);
 });
 // Clean the "safe" list only. Fixed commands, no user input reaches a shell. Runs in the background (can take minutes); GET returns progress/result.
 const CLEAN_ITEMS = ['cache', 'dangling', 'vscode', 'journal', 'npm'];
