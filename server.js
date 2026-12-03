@@ -9,6 +9,7 @@ const fsp = fs.promises;
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const readline = require('readline');
 const { spawn, execFile, execFileSync } = require('child_process');
 // This server has no working IPv6 route, and Node's dual-stack race gives each address only 250 ms — calls to
@@ -79,9 +80,24 @@ const viaTunnel = req => isLoopback(req.socket.remoteAddress) && !!req.headers['
 const isHttps = req => /https/.test(req.headers['x-forwarded-proto'] || '') || /https/.test(req.headers['cf-visitor'] || '');
 const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" };
-function send(res, code, body, type = 'application/json') {
-  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', ...SEC_HEADERS });
-  res.end(type === 'application/json' ? JSON.stringify(body) : body);
+const wantsGzip = req => !!req && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+function send(res, code, body, type = 'application/json', extra) {
+  let data = type === 'application/json' ? JSON.stringify(body) : body;
+  const h = { 'Content-Type': type, 'Cache-Control': 'no-store', ...SEC_HEADERS, ...(extra || {}) };
+  // compress anything big (job lists, sessions, the app page) — the portal is used over phones and tunnels
+  if (data != null && Buffer.byteLength(data) > 1400 && wantsGzip(res.req)) { data = zlib.gzipSync(data, { level: 5 }); h['Content-Encoding'] = 'gzip'; h.Vary = h.Vary || 'Accept-Encoding'; }
+  res.writeHead(code, h);
+  res.end(data);
+}
+// the app page: revalidated with an ETag (304 when unchanged) instead of re-downloading ~400 KB on every open
+const pageCache = {};
+async function sendPage(req, res, rel) {
+  const f = path.join(ROOT, rel), st = await fsp.stat(f), key = st.mtimeMs + ':' + st.size;
+  let c = pageCache[rel]; if (!c || c.key !== key) c = pageCache[rel] = { key, body: await fsp.readFile(f), etag: '"' + crypto.createHash('sha1').update(rel + key).digest('hex').slice(0, 20) + '"' };
+  if (req.headers['if-none-match'] === c.etag) { res.writeHead(304, { ETag: c.etag, 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding, Cookie' }); return res.end(); }
+  const h = { 'Content-Type': 'text/html; charset=utf-8', ...SEC_HEADERS, ETag: c.etag, 'Cache-Control': 'no-cache', Vary: 'Accept-Encoding, Cookie' };
+  if (wantsGzip(req)) { c.gz = c.gz || zlib.gzipSync(c.body, { level: 9 }); h['Content-Encoding'] = 'gzip'; res.writeHead(200, h); return res.end(c.gz); }
+  res.writeHead(200, h); return res.end(c.body);
 }
 async function readBody(req, limit = 1e6) {
   let s = '';
@@ -829,7 +845,7 @@ const RESUME_FILE = path.join(ROOT, 'claude-resume.json');
 let resumeQ = []; try { resumeQ = JSON.parse(fs.readFileSync(RESUME_FILE, 'utf8')); } catch {}
 const saveResume = () => fs.writeFile(RESUME_FILE, JSON.stringify(resumeQ), { mode: 0o600 }, () => {});
 function scheduleResume(jobId, at, kind) { resumeQ = resumeQ.filter(x => x.jobId !== jobId); resumeQ.push({ jobId, at, kind: kind || 'limit' }); saveResume(); }
-const COMPACT_DEFAULT = 160000;
+const COMPACT_DEFAULT = 120000;
 const compactWindow = () => { const c = claudePool().compact; return c === 0 ? 0 : (+c >= 50000 && +c <= 1000000 ? +c : COMPACT_DEFAULT); };
 const kTok = n => n >= 1000 ? Math.round(n / 1000) + 'k' : String(n);
 const retryCfg = () => { const r = claudePool().retry || {}; return { enabled: r.enabled !== false, max: Math.min(5, Math.max(1, +r.max || 2)) }; };
@@ -914,6 +930,13 @@ function autoAllowOk(job, tool, input) {
   }
   return false; // MCP and anything unknown: ask
 }
+// Added to every portal (code) run. Short on purpose — it is sent with every turn.
+const PORTAL_GUIDE = process.env.PORTAL_GUIDE === 'off' ? '' : [
+  'You are running inside the TT DevHub web portal; the person reads your replies in a browser chat, often on a phone.',
+  'When you ask a question with AskUserQuestion: put the option you recommend FIRST, end its label with "(Recommended)", and say in its description why it is the better choice. Every option needs a one-line description of what happens if picked. Only ask when the choice really is the person\'s to make; otherwise pick the sensible default, say so, and continue.',
+  'For long or multi-step tasks keep going until the whole task is done — do not stop after each step to ask "should I continue?".',
+  'Save tokens: read only the parts of files you need (grep / line ranges), keep command output short (head, tail, --quiet), and do not re-read files you just wrote.',
+].join('\n');
 function startJob({ prompt, cwd, resume, permissionMode, model, name, owner, effort, fork, profileOn, title, queue, approver, imgs, autoAllow }) {
   const profile = profileOn ? marketingProfile() : null;
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', profile ? profile.mode : permissionMode];
@@ -921,6 +944,7 @@ function startJob({ prompt, cwd, resume, permissionMode, model, name, owner, eff
     args.push('--tools', profile.tools.join(','), '--strict-mcp-config', '--append-system-prompt', profile.system);
     if (profile.allowed.length) args.push('--allowedTools', ...profile.allowed);
   }
+  else if (PORTAL_GUIDE) args.push('--append-system-prompt', PORTAL_GUIDE);
   if (resume) args.push('--resume', resume);
   if (resume && fork) args.push('--fork-session');
   if (model) args.push('--model', model);
@@ -1102,8 +1126,12 @@ route('POST', /^\/api\/processes\/(\d+)\/stop$/, async (req, m, url, u) => {
   return { ok: true };
 });
 route('GET', /^\/api\/jobs$/, async (req, m, url, u) => {
-  const sid = url.searchParams.get('session');
-  return [...jobs.values()].filter(j => (isAdmin(u) || j.owner === u.username) && (!sid || j.sessionId === sid || j.resume === sid)).map(jobView).reverse();
+  const sid = url.searchParams.get('session'), id = +url.searchParams.get('id') || 0, full = url.searchParams.get('full') === '1', since = +url.searchParams.get('since') || 0;
+  const list = [...jobs.values()].filter(j => (isAdmin(u) || j.owner === u.username) && (!sid || j.sessionId === sid || j.resume === sid) && (!id || j.id === id) && (!since || j.startedAt >= since)).reverse();
+  if (sid || id || full) return list.map(jobView);
+  // the default list is polled every few seconds by every open tab: running runs + the newest 60, with short text — it used to be ~700 KB
+  const keep = list.filter((j, i) => j.endedAt == null || j.next || j.waitingUntil || i < 60);
+  return keep.map(j => { const v = jobView(j); v.prompt = String(v.prompt || '').slice(0, 300); if (v.lastText) v.lastText = v.lastText.slice(-400); return v; });
 });
 // Chat attachments (images, docs, any file): saved inside the run's own folder (<cwd>/.devhub-uploads/, git-ignored) and
 // listed at the end of the prompt, so Claude opens them with its Read tool — exactly like dropping a file into Claude Code.
@@ -1824,8 +1852,9 @@ async function proxy(req, res, u, name, url) {
   let r;
   try { r = await remoteCall(srv, u, req.method, url.pathname + url.search, body, stream ? 0 : big ? 180000 : 30000); }
   catch (e) { return send(res, 502, { error: `server “${name}” unreachable: ${e.message}` }); }
-  res.writeHead(r.statusCode, { 'Content-Type': r.headers['content-type'] || 'application/json', 'Cache-Control': 'no-store', ...SEC_HEADERS });
-  r.pipe(res);
+  const gz = !stream && !r.headers['content-encoding'] && wantsGzip(req) && /json|text/.test(r.headers['content-type'] || 'application/json');
+  res.writeHead(r.statusCode, { 'Content-Type': r.headers['content-type'] || 'application/json', 'Cache-Control': 'no-store', ...SEC_HEADERS, ...(gz ? { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' } : {}) });
+  if (gz) r.pipe(zlib.createGzip({ level: 5 })).pipe(res); else r.pipe(res);
   res.on('close', () => { if (r.cancel) r.cancel(); else r.destroy(); });
 }
 route('GET', /^\/api\/servers$/, async (req, m, url, u) => {
@@ -3226,7 +3255,7 @@ route('POST', /^\/api\/requests\/([A-Za-z0-9_-]+)\/approve$/, async (req, m, url
 async function buildJobState(b) {
   if (b.server === SERVER_NAME) { const j = jobs.get(b.jobId); return j ? { running: j.endedAt == null, exitCode: j.exitCode, sessionId: j.sessionId, lastText: j.lastText || '', pending: !!j.pending, next: j.next || null, waitingUntil: j.waitingUntil || null } : null; }
   const srv = servers[b.server]; if (!srv || (!relayOnline(b.server) && !srv.url)) return null;
-  const list = await remoteJson(srv, ADMIN, '/api/jobs', 30000); const j = (Array.isArray(list) ? list : []).find(x => x.id === b.jobId);
+  const list = await remoteJson(srv, ADMIN, '/api/jobs?id=' + encodeURIComponent(b.jobId), 30000); const j = (Array.isArray(list) ? list : []).find(x => x.id === b.jobId);
   return j ? { running: j.running, exitCode: j.exitCode, sessionId: j.sessionId, lastText: j.lastText || '', pending: !!j.pending, next: j.next || null, waitingUntil: j.waitingUntil || null } : null;
 }
 setInterval(async () => {
@@ -3505,10 +3534,10 @@ async function handle(req, res) {
   if (p === '/access.js') { if (!u) return send(res, 404, 'Not found', 'text/plain'); return send(res, 200, await fsp.readFile(path.join(ROOT, 'public/access.js')), 'application/javascript; charset=utf-8'); }
   if (p === '/dashboard.js') { if (!u) return send(res, 404, 'Not found', 'text/plain'); return send(res, 200, await fsp.readFile(path.join(ROOT, 'public/dashboard.js')), 'application/javascript; charset=utf-8'); } // app code only for signed-in people
   if (p === '/app' || p === '/app/') {
-    return send(res, 200, await fsp.readFile(path.join(ROOT, u ? 'public/index.html' : 'public/login.html')), 'text/html; charset=utf-8');
+    return sendPage(req, res, u ? 'public/index.html' : 'public/login.html');
   }
   if (p === '/' || p === '/index.html') {
-    return send(res, 200, await fsp.readFile(path.join(ROOT, u ? 'public/index.html' : 'public/login.html')), 'text/html; charset=utf-8');
+    return sendPage(req, res, u ? 'public/index.html' : 'public/login.html');
   }
   if (!p.startsWith('/api/')) return send(res, 404, 'Not found', 'text/plain');
   if (!u) return send(res, 401, { error: 'unauthorized' });
@@ -3618,7 +3647,7 @@ async function fleetJobs(sinceMs, who) {
   const pick = (list, server) => (Array.isArray(list) ? list : []).filter(j => j.startedAt >= sinceMs && (!who || baseUser(j.owner) === who))
     .map(j => ({ server, id: j.id, owner: baseUser(j.owner), cwd: j.cwd, prompt: j.prompt, lastText: j.lastText || '', startedAt: j.startedAt, endedAt: j.endedAt, exitCode: j.exitCode, cost: j.cost, running: j.running, model: j.model }));
   const out = pick([...jobs.values()].map(jobView), SERVER_NAME);
-  await Promise.all(Object.entries(servers).map(async ([name, srv]) => { try { out.push(...pick(await remoteJson(srv, ADMIN, '/api/jobs', 20000), name)); } catch {} }));
+  await Promise.all(Object.entries(servers).map(async ([name, srv]) => { try { out.push(...pick(await remoteJson(srv, ADMIN, '/api/jobs?full=1&since=' + Math.floor(sinceMs || 0), 20000), name)); } catch {} }));
   return out.sort((a, b) => a.startedAt - b.startedAt);
 }
 route('GET', /^\/api\/team-usage$/, async (req, m, url, u) => {
