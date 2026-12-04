@@ -29,18 +29,20 @@
     const W = 120, H = 32, n = values.length, max = Math.max(1, ...values);
     const s = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'vz-spark', 'aria-hidden': 'true' });
     const pts = values.map((v, i) => [n === 1 ? W / 2 : (i / (n - 1)) * (W - 6) + 3, H - 4 - (v / max) * (H - 8)]);
-    s.append(sv('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none', stroke: css('--vz-muted'), 'stroke-width': 1.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    if (pts.length > 1) s.append(sv('path', { d: `M${pts[0][0]},${H - 2}L${pts.map(p => p.join(',')).join('L')}L${pts[pts.length - 1][0]},${H - 2}Z`, fill: css('--vz-1'), 'fill-opacity': 0.1, stroke: 'none' }));
+    s.append(sv('polyline', { points: pts.map(p => p.join(',')).join(' '), fill: 'none', stroke: css('--vz-1'), 'stroke-width': 1.75, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
     const last = pts[pts.length - 1]; if (last) s.append(sv('circle', { cx: last[0], cy: last[1], r: 3, fill: css('--vz-1'), stroke: css('--vz-surface'), 'stroke-width': 2 }));
     return s;
   }
-  function tile(label, value, cur, prev, trend, sub) {
+  function tile(label, value, cur, prev, trend, sub, icon) {
     const t = el('div', { class: 'card vz-tile' });
-    t.append(el('div', { class: 'vz-tile-l', text: label }), el('div', { class: 'vz-tile-v', text: value }));
+    const lab = el('div', { class: 'vz-tile-l' }); if (icon && typeof ic === 'function') { const b = el('span', { class: 'vz-tile-ic' }); b.innerHTML = ic(icon); lab.append(b); } lab.append(el('span', { text: label }));
+    t.append(lab, el('div', { class: 'vz-tile-v', text: value }));
     const row = el('div', { class: 'vz-tile-row' });
     if (prev != null) {
       const d = prev ? Math.round(((cur - prev) / prev) * 100) : null;
-      row.append(el('span', { class: 'vz-delta', title: `previous period: ${fmtN(prev)}`, text: d == null ? (cur ? 'new this period' : 'no activity') : `${d >= 0 ? '▲' : '▼'} ${Math.abs(d)}% vs prev. ${days} d` }));
-    } else if (sub) row.append(el('span', { class: 'vz-delta', text: sub }));
+      row.append(el('span', { class: 'vz-delta ' + (d == null ? 'flat' : d > 0 ? 'up' : d < 0 ? 'down' : 'flat'), title: `previous period: ${fmtN(prev)}`, text: d == null ? (cur ? 'new this period' : 'no activity') : `${d >= 0 ? '↑' : '↓'} ${Math.abs(d) > 999 ? fmtN(Math.abs(d)) : Math.abs(d)}% vs prev ${days}d` }));
+    } else if (sub) row.append(el('span', { class: 'vz-delta flat', text: sub }));
     if (trend) row.append(spark(trend));
     t.append(row);
     return t;
@@ -237,6 +239,62 @@
 .tm-n{display:flex;gap:10px;align-items:center}.tm-av{width:30px;height:30px;border-radius:50%;background:var(--acc-bg);color:var(--acc2);display:grid;place-items:center;font-weight:700;flex:none}
 .team-t td{vertical-align:middle}.team-t td.mono div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:230px}.team-t td:first-child,.team-t td:first-child .small{white-space:nowrap}.vz-sec{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin:14px 2px -4px;display:flex;align-items:center;gap:10px}.vz-sec::after{content:"";flex:1;height:1px;background:var(--line)}
 .vz-quick{display:flex;gap:8px;flex-wrap:wrap}
+.vz-root{gap:16px!important}
+.vz-hero{position:relative;overflow:hidden;border-radius:22px;padding:24px 26px 20px;background:radial-gradient(120% 140% at 100% 0%,rgba(var(--acc-rgb),.16) 0%,transparent 55%),radial-gradient(90% 120% at 0% 100%,rgba(37,125,224,.07) 0%,transparent 60%),linear-gradient(180deg,#fff,#fdfbf7);border:1px solid rgba(var(--acc-rgb),.16);box-shadow:0 1px 2px rgba(60,50,30,.04),0 18px 40px -28px rgba(var(--acc-rgb),.45)}
+.vz-hero-top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.vz-eyebrow{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--acc2);background:rgba(var(--acc-rgb),.1);padding:4px 10px;border-radius:999px;margin-bottom:10px}
+.vz-hero h1{margin:0;font-size:30px!important;font-weight:750;letter-spacing:-.03em;line-height:1.15}
+.vz-hero-sub{margin:8px 0 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:var(--mute);font-size:13.5px}
+.vz-srv{display:inline-flex;align-items:center;gap:7px;font-weight:600;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px 10px 3px 8px}
+.vz-dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px var(--ok-bg)}
+.vz-upd{font-size:12px;color:var(--dim)}
+.vz-filters{flex-direction:column;align-items:flex-end!important;gap:8px!important}
+.vz-hero .vz-seg{border:0!important;background:color-mix(in srgb,var(--ink) 6%,transparent)!important;border-radius:12px;padding:3px;gap:2px;display:inline-flex}
+.vz-hero .vz-seg button{border-radius:9px;padding:7px 14px;font-weight:550}
+.vz-hero .vz-seg button.on{background:var(--card)!important;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.vz-hero .vz-quick{margin:20px 0 0!important;padding:16px 0 0!important;border-top:1px dashed rgba(var(--acc-rgb),.22)}
+.vz-quick .btn{display:inline-flex;align-items:center;gap:7px;border-radius:999px;padding:8px 15px;background:var(--card);border:1px solid var(--line);font-weight:550;transition:transform .15s,box-shadow .15s,border-color .15s}
+.vz-quick .btn .i{width:16px;height:16px;color:var(--acc2)}
+.vz-quick .btn:hover{transform:translateY(-1px);border-color:rgba(var(--acc-rgb),.4);box-shadow:0 6px 16px -10px rgba(var(--acc-rgb),.6)}
+.vz-quick .btn.pri{background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 85%,#fff),var(--acc));border-color:transparent;color:#fff;box-shadow:0 8px 20px -10px rgba(var(--acc-rgb),.9)}
+.vz-quick .btn.pri .i{color:#fff}
+.vz-quick .btn:focus-visible,.vz-seg button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.vz-sec{font-size:17px!important;font-weight:700!important;text-transform:none!important;letter-spacing:-.01em!important;color:var(--ink)!important;margin:18px 2px 0!important;gap:10px!important;align-items:baseline!important}
+.vz-sec small{font-size:12.5px;font-weight:500;color:var(--dim)}
+.vz-sec::after{display:none}
+.vz-root .card{border-radius:18px;border-color:rgba(0,0,0,.05);box-shadow:0 1px 2px rgba(60,50,30,.04),0 10px 30px -22px rgba(60,50,30,.35);transition:box-shadow .2s,transform .2s}
+.vz-root .card:hover{box-shadow:0 1px 2px rgba(60,50,30,.05),0 16px 36px -22px rgba(60,50,30,.45)}
+.vz-card-h h3{font-size:15.5px!important;font-weight:650;letter-spacing:-.01em}
+.vz-tiles{gap:14px!important}
+.vz-tile{padding:16px 18px!important;display:flex;flex-direction:column;gap:6px}
+.vz-tile:hover{transform:translateY(-2px)}
+.vz-tile-l{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:550;color:var(--mute)}
+.vz-tile-ic{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;background:rgba(var(--acc-rgb),.1);color:var(--acc2);flex:none}.vz-tile-ic .i{width:16px;height:16px}
+.vz-tile-v{font-size:30px!important;font-weight:750;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin:2px 0 0}
+.vz-tile-row{align-items:center!important}
+.vz-delta{display:inline-flex;align-items:center;font-size:11.5px!important;font-weight:600;padding:3px 8px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.vz-delta.up{background:var(--ok-bg);color:var(--ok-ink)}.vz-delta.down{background:var(--warn-bg);color:var(--warn-ink)}.vz-delta.flat{background:none;padding:3px 0;color:var(--mute);font-weight:500;white-space:normal}
+.vz-alert{border-radius:14px!important}
+.dg{border:1px solid rgba(var(--acc-rgb),.22)!important}
+.vz-t th{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;color:var(--dim)}
+.vz-t tbody tr{transition:background .15s}.vz-t tbody tr.click:hover{background:var(--hover)}
+.vz-fleet-c{border-radius:14px!important;transition:transform .15s,box-shadow .15s}.vz-fleet-c:hover{transform:translateY(-1px);box-shadow:0 8px 20px -14px rgba(60,50,30,.4)}
+@media(max-width:900px){
+  .vz-hero{padding:18px 16px 14px;border-radius:20px}
+  .vz-hero h1{font-size:23px!important}
+  .vz-eyebrow{margin-bottom:8px;font-size:10.5px}
+  .vz-hero-sub{font-size:12.5px;gap:8px}
+  .vz-hero-top{gap:14px}
+  .vz-filters{align-items:stretch!important;width:100%}
+  .vz-hero .vz-seg{display:flex!important;width:100%}
+  .vz-hero .vz-seg button{flex:1 1 0!important;padding:8px 4px!important;font-size:13px!important;min-width:0}
+  .vz-hero .vz-quick{margin:14px -16px 0!important;padding:14px 16px 2px!important}
+  .vz-sec{font-size:16px!important;margin:12px 2px 0!important}
+  .vz-tile{padding:14px!important;gap:4px}
+  .vz-tile-ic{width:26px;height:26px;border-radius:9px}.vz-tile-l{font-size:12px;gap:7px}
+  .vz-tile-v{font-size:24px!important}
+  .vz-tile .vz-spark{display:none}
+}
 .mw{display:flex;flex-direction:column;gap:14px}.mw-hero{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;background:linear-gradient(120deg,rgba(var(--acc-rgb),.10),transparent 70%),var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px}
 .mw-hero h2{margin:0 0 4px;font-size:22px;letter-spacing:-.02em}.mw-qa{display:flex;gap:8px;flex-wrap:wrap}
 .mw-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:1000px){.mw-grid{grid-template-columns:1fr}}
@@ -309,12 +367,15 @@
     // header + filters (one row, scope everything below)
     const ranges = el('div', { class: 'vz-seg', role: 'group', 'aria-label': 'Time range' }, [7, 30, 90].map(n => {
       const b = el('button', { class: n === days ? 'on' : '', text: `Last ${n} days` }); b.onclick = () => { days = n; localStorage.setItem('devhub-days', n); window.renderDashboard(); }; return b; }));
-    const upd = el('span', { class: 'small mute', text: 'Updated just now · auto-refresh 30 s' });
-    root.append(el('div', { class: 'vz-head' }, [
-      el('div', {}, [el('h1', { text: isAdm() ? 'Admin dashboard' : 'My dashboard' }), el('p', { class: 'sub', style: 'margin:0', text: `${d.server}${d.health ? ' · ' + d.health.host : ''} · ${d.now.sessionsTotal} sessions${isAdm() ? '' : ' in your folders'}` })]),
-      el('div', { class: 'vz-filters' }, [ranges, upd])]));
-    const sec = t => el('div', { class: 'vz-sec', text: t });
-    if (isAdm()) { const q = el('div', { class: 'vz-quick' }); for (const [lab, v] of [['＋ New session', 'code'], ['Requests', 'requests'], ['Apps & sites', 'apps'], ['Servers', 'servers'], ['Sign-ins', 'logins'], ['Activity log', 'audit']]) if (V[v]) { const b = el('button', { class: 'btn' + (v === 'code' ? ' pri' : ''), text: lab }); b.onclick = () => go(v, v === 'code' ? 'new' : undefined); q.append(b); } root.append(q); }
+    const upd = el('span', { class: 'vz-upd', text: 'Updated just now · auto-refresh 30 s' });
+    const hr = new Date(Date.now() + 5.5 * 3600e3).getUTCHours(), greet = hr < 5 ? 'Working late' : hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+    const hero = el('section', { class: 'vz-hero' }, [el('div', { class: 'vz-hero-top' }, [
+      el('div', { class: 'vz-hero-t' }, [el('div', { class: 'vz-eyebrow', text: isAdm() ? 'Admin dashboard' : 'My dashboard' }), el('h1', { text: `${greet}, ${ME.username}` }),
+        el('p', { class: 'vz-hero-sub' }, [el('span', { class: 'vz-srv' }, [el('i', { class: 'vz-dot' }), el('span', { text: d.server })]), el('span', { text: `${d.health ? d.health.host + ' · ' : ''}${d.now.sessionsTotal} sessions${isAdm() ? '' : ' in your folders'} · ${d.now.live} live now` })])]),
+      el('div', { class: 'vz-filters' }, [ranges, upd])])]);
+    root.append(hero);
+    const sec = (t, sub) => el('div', { class: 'vz-sec' }, [el('span', { text: t }), sub ? el('small', { text: sub }) : null]);
+    if (isAdm()) { const q = el('div', { class: 'vz-quick' }); for (const [lab, v, i] of [['New session', 'code', 'plus'], ['Requests', 'requests', 'bulb'], ['Apps & sites', 'apps', 'globe'], ['Servers', 'servers', 'server'], ['Sign-ins', 'logins', 'signin'], ['Activity log', 'audit', 'log']]) if (V[v]) { const b = el('button', { class: 'btn' + (v === 'code' ? ' pri' : '') }); b.innerHTML = (typeof ic === 'function' ? ic(i) : '') + `<span>${esc(lab)}</span>`; b.onclick = () => (v === 'code' && typeof openNewPicker === 'function' ? openNewPicker() : go(v, v === 'code' ? 'new' : undefined)); q.append(b); } hero.append(q); }
 
     // alerts
     if (d.alerts && d.alerts.length) {
@@ -330,22 +391,23 @@
       root.append(box);
     }
 
-    if (!isAdm()) { root.append(sec('My workspace')); root.append(await myWorkspace()); }
-    root.append(sec(isAdm() ? 'Today' : 'Your day'));
-    root.append(await digestCard(tu && tu.members));
-    if (tu) { root.append(sec('Team')); root.append(teamCard(tu)); }
-    root.append(sec(`Usage on ${d.server} · last ${days} days`));
-    // KPI tiles
+    // KPI tiles first: the at-a-glance numbers
     const T = d.totals, sp = k => d.series.map(x => x[k]);
     const kpis = el('div', { class: 'vz-tiles' });
     kpis.append(
-      tile('Active sessions', fmtN(T.cur.sessions), T.cur.sessions, T.prev.sessions, sp('sessions')),
-      tile('Prompts', fmtN(T.cur.prompts), T.cur.prompts, T.prev.prompts, sp('prompts')),
-      tile('Output tokens', fmtN(T.cur.out), T.cur.out, T.prev.out, sp('out')),
-      tile('Tool calls', fmtN(T.cur.tools), T.cur.tools, T.prev.tools, sp('tools')),
-      tile('Live right now', String(d.now.live), null, null, null, `${d.now.busy} working · ${d.now.procs} processes · ${d.now.jobsRunning} portal jobs`),
-      tile('Tokens processed', fmtN(T.cur.tokens), T.cur.tokens, T.prev.tokens, sp('tokens')));
-    root.append(kpis);
+      tile('Active sessions', fmtN(T.cur.sessions), T.cur.sessions, T.prev.sessions, sp('sessions'), null, 'layers'),
+      tile('Prompts', fmtN(T.cur.prompts), T.cur.prompts, T.prev.prompts, sp('prompts'), null, 'chat'),
+      tile('Output tokens', fmtN(T.cur.out), T.cur.out, T.prev.out, sp('out'), null, 'sparkle'),
+      tile('Tool calls', fmtN(T.cur.tools), T.cur.tools, T.prev.tools, sp('tools'), null, 'term'),
+      tile('Live right now', String(d.now.live), null, null, null, `${d.now.busy} working · ${d.now.procs} processes · ${d.now.jobsRunning} portal jobs`, 'pulse'),
+      tile('Tokens processed', fmtN(T.cur.tokens), T.cur.tokens, T.prev.tokens, sp('tokens'), null, 'zap'));
+    root.append(sec('At a glance', `${d.server} · last ${days} days`), kpis);
+
+    if (!isAdm()) { root.append(sec('My workspace')); root.append(await myWorkspace()); }
+    root.append(sec(isAdm() ? 'Today' : 'Your day'));
+    root.append(await digestCard(tu && tu.members));
+    if (tu) { root.append(sec('Team', 'all servers')); root.append(teamCard(tu)); }
+    root.append(sec('Usage details', `${d.server} · last ${days} days`));
 
     // model colours follow the entity: fixed slot by overall rank in this response, Other = gray
     const topModels = d.models.slice(0, 4).map(m => m.name);
