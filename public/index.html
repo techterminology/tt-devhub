@@ -839,6 +839,29 @@ kbd{font:11.5px ui-monospace,monospace;border:1px solid var(--line2);border-bott
   input,select,textarea{font-size:15px}
   .kpi b{font-size:26px}
 }
+
+/* ---------- phone audit fixes (2026-12-05) ---------- */
+.clh,#main .clh{display:none!important}
+.morebtn{display:flex;margin:10px auto 12px;min-width:180px;justify-content:center}
+@media(max-width:900px){
+  .dx>*{min-width:0;max-width:100%}
+  .sesst tr{display:grid!important;grid-template-columns:minmax(0,1fr) auto;column-gap:12px!important;row-gap:3px!important;padding:12px 16px!important;align-items:center}
+  .sesst td:first-child{grid-row:1/3;font-size:14.5px!important}
+  .sesst td:first-child .title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sesst td:first-child .mono{font-size:11.5px}
+  .sesst td:not(:first-child){justify-self:end;text-align:right!important}
+  .sesst td.num{font-size:12px}
+  .auditt tr{flex-wrap:nowrap!important;padding:11px 14px!important;gap:10px!important}
+  .auditt td:first-child{flex:0 0 52px!important;font-size:12px!important;font-weight:500!important;color:var(--mute)}
+  .auditt td:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .auditt td:nth-child(3){margin-left:auto;flex:none}
+  .kpis .kpi:first-child{grid-column:auto}
+  .kpis>.kpi:last-child:nth-child(odd){grid-column:1/-1}
+  .acx-at{flex-wrap:wrap}.acx-at>div{flex:1 1 200px;min-width:0}.acx-at>select{flex:1 1 100%}
+  .mkgrid{grid-template-columns:1fr!important}
+  .lgdev .morebtn{margin:6px 0 0;min-width:0;align-self:flex-start}
+  .acx-grid{grid-template-columns:minmax(0,1fr)!important}.acx-card{min-width:0}.acx-card .mono,.acx-card .small{overflow-wrap:anywhere}
+}
 </style><script>
 // Every time in DevHub is shown in Indian Standard Time, whatever the device clock/time zone says
 (()=>{const TZ='Asia/Kolkata',P=Date.prototype;for(const f of ['toLocaleString','toLocaleDateString','toLocaleTimeString']){const orig=P[f];
@@ -941,7 +964,7 @@ kbd{font:11.5px ui-monospace,monospace;border:1px solid var(--line2);border-bott
 <div class="drawer" id="drawer"></div>
 <div class="palette" id="palette"><input id="pin" placeholder="Jump to a session or page…" autocomplete="off"><div class="pl" id="plist"></div></div>
 <div class="toast" id="toast"></div>
-<script src="/dashboard.js?v=20261205b"></script>
+<script src="/dashboard.js?v=20261205c"></script>
 <script>
 // ================= helpers =================
 const $=s=>document.querySelector(s);
@@ -1231,11 +1254,11 @@ V.sessions=async()=>{
   const draw=()=>{const q=$('#q').value.toLowerCase(),pf=$('#pf').value,sf=$('#sf').value;
    let r=list.filter(s=>(!pf||(s.cwd||s.projectLabel)===pf)&&(!lf||s.live)&&(!q||(s.title+' '+s.firstPrompt+' '+s.cwd+' '+s.id).toLowerCase().includes(q)));
    r.sort(sf==='size'?(a,b)=>b.size-a.size:sf==='tokens'?(a,b)=>b.tokens.out-a.tokens.out:(a,b)=>b.mtime-a.mtime);
-   $('#tbl').innerHTML=r.length?`<table><thead><tr><th>Session</th><th>Status</th><th class="hide-sm">Folder</th><th class="num hide-sm">Prompts</th><th class="num hide-sm">Tokens</th><th class="num">Active</th></tr></thead><tbody>
+   $('#tbl').innerHTML=r.length?`<table class="sesst"><thead><tr><th>Session</th><th>Status</th><th class="hide-sm">Folder</th><th class="num hide-sm">Prompts</th><th class="num hide-sm">Tokens</th><th class="num">Active</th></tr></thead><tbody>
    ${r.map(s=>`<tr class="click" data-id="${s.id}"><td><div class="title">${esc(s.title)}</div><div class="mono dim">${s.id.slice(0,8)}${s.branch&&s.branch!=='HEAD'?' · '+esc(s.branch):''}</div></td>
    <td>${statusPill(s.live)}</td><td class="mono small mute hide-sm">${esc((s.cwd||s.projectLabel).replace(/^\/home\/[^/]+/,'~'))}</td><td class="num hide-sm">${s.prompts}</td><td class="num hide-sm">${fmtN(s.tokens.out)}</td><td class="num small mute" title="${when(s.mtime)}">${agoS(s.mtime)}</td></tr>`).join('')}</tbody></table>`
    :`<div class="empty">${ic('list')}<div>No sessions match</div></div>`;
-   $('#tbl').querySelectorAll('tr[data-id]').forEach(t=>t.onclick=()=>go('code',t.dataset.id))};
+   $('#tbl').querySelectorAll('tr[data-id]').forEach(t=>t.onclick=()=>go('code',t.dataset.id));clampList($('#tbl'),'tbody tr',25,'sessions')};
   ['q','pf','sf'].forEach(i=>$('#'+i).oninput=draw);draw();
 };
 V.session=id=>V.code(id);
@@ -1442,6 +1465,7 @@ V.logins=async who=>{if(!isAdm())return go('code');
         <div class="small mute" style="margin-top:8px">${esc(p.where)} · ${esc(p.device)}</div>
         <div class="lgdev">${p.devices.map(d=>`<div class="small"><span>${devIc(d.dtype)} ${esc(d.os)} · ${esc(d.app)}</span><span class="dim">${esc(d.places.slice(0,2).join(' / ')||d.ips[0]||'')} · ${ago(d.last)}</span></div>`).join('')}</div>
         ${p.user!==ME.username?`<button class="btn sm danger lgso" data-so="${esc(p.user)}">Sign out all devices</button>`:''}</div>`).join(''):'<div class="empty">No sign-ins yet in this period.</div>';
+    $('#lg-people').querySelectorAll('.lgdev').forEach(x=>clampList(x,':scope>div',3,'devices'));
     $('#lg-people').querySelectorAll('.lgp').forEach(c=>c.onclick=e=>{if(e.target.closest('[data-so]'))return;st.user=st.user===c.dataset.u?'':c.dataset.u;$('#lg-user').value=st.user;draw()});
     $('#lg-people').querySelectorAll('[data-so]').forEach(b=>b.onclick=async()=>{if(!confirm(`Sign ${b.dataset.so} out on every device? They will need to sign in again.`))return;try{await post('/api/logins/signout/'+b.dataset.so);toast(b.dataset.so+' signed out everywhere')}catch(e){toast(e.message)}});
     $('#lg-count').textContent=rows.length+' events';
@@ -1450,7 +1474,7 @@ V.logins=async who=>{if(!isAdm())return go('code');
     $('#lg-rows').innerHTML=rows.length?`<table><thead><tr><th>When</th><th>Who</th><th>Event</th><th class="hide-sm">Device</th><th>Where</th><th class="hide-sm">IP</th></tr></thead><tbody>${rows.slice(0,600).map(r=>`<tr class="${r.after?'aft':''}">
       <td style="white-space:nowrap">${fmtT(r.start)}${r.after?' <span class="pill busy" title="Outside office hours">after hours</span>':''}</td><td><b>${esc(r.user)}</b></td><td>${ev(r)}</td>
       <td class="hide-sm">${devIc(r.dtype)} ${esc(r.os)} · ${esc(r.app)}</td><td>${flag(r.cc)} ${esc([r.place,r.city,r.region].filter(Boolean).join(', ')||r.cc||'—')}</td><td class="hide-sm mono small">${esc(r.ip)}${r.ip2?' → '+esc(r.ip2):''}</td></tr>`).join('')}</tbody></table>`
-      :'<div class="empty">Nothing matches these filters.</div>'};
+      :'<div class="empty">Nothing matches these filters.</div>';clampList($('#lg-rows'),'tbody tr',12,'events')};
   const load=async()=>{D=await api('/api/logins?days=30');const us=[...new Set(D.people.map(p=>p.user))];
     $('#lg-user').innerHTML='<option value="">Everyone</option>'+us.map(x=>`<option ${x===st.user?'selected':''}>${esc(x)}</option>`).join('');draw()};
   $('#lg-user').onchange=e=>{st.user=e.target.value;draw()};$('#lg-days').onchange=e=>{st.days=+e.target.value;draw()};$('#lg-after').onchange=e=>{st.after=e.target.checked;draw()};
@@ -2069,10 +2093,11 @@ function addServerDrawer(re){let mode='ssh',auth='password';
 V.audit=async who=>{
   const rows=await api('/api/audit'+(who?'?user='+encodeURIComponent(who):''));
   main.innerHTML=`<div class="page">${who?`<div class="toolbar"><span class="pill acc">${esc(decodeURIComponent(who))}</span><a href="#audit" id="allu" class="small">Show everyone</a></div>`:''}
-  <div class="card tablecard">${rows.length?`<table><thead><tr><th>When</th><th>User</th><th>Action</th><th class="hide-sm">Details</th></tr></thead><tbody>
+  <div class="card tablecard" id="audt">${rows.length?`<table class="auditt"><thead><tr><th>When</th><th>User</th><th>Action</th><th class="hide-sm">Details</th></tr></thead><tbody>
   ${rows.map(r=>{const {ts,user,action,...d}=r;return`<tr><td class="small mute" title="${esc(ts)}">${agoS(ts)}</td><td><b>${esc(user)}</b></td><td><span class="pill ${/fail|blocked/.test(action)?'err':/login/.test(action)?'':'acc'}">${esc(action)}</span></td>
    <td class="small mute hide-sm">${d.session?`<a class="mono" href="#code/${esc(d.session)}">${esc(d.session.slice(0,8))}</a> `:''}${esc(Object.entries(d).filter(([k])=>k!=='session').map(([k,v])=>k+': '+(typeof v==='object'?JSON.stringify(v):v)).join(' · ').slice(0,180))}</td></tr>`}).join('')}</tbody></table>`:`<div class="empty">${ic('log')}<div>Nothing logged yet</div></div>`}</div></div>`;
   if($('#allu'))$('#allu').onclick=e=>{e.preventDefault();go('audit')};
+  clampList($('#audt'),'tbody tr',30,'entries');
 };
 
 // ================= Files: VS Code–style editor (tree · tabs · CodeMirror) =================
@@ -2247,7 +2272,7 @@ V.settings=async()=>{
   main.innerHTML=`<div class="page" style="max-width:860px">${brandCard()}<div class="card">
    <div style="display:flex;gap:12px;align-items:center;margin-bottom:18px"><div class="orb" style="width:40px;height:40px;border-radius:12px;background:var(--grad);display:grid;place-items:center">${ic('sparkle')}</div>
     <div><b style="font-size:15px">Marketing assistant</b><div class="small dim">Used in every chat by Marketing / SEO members</div></div></div>
-   <div class="grid" style="grid-template-columns:1fr 1fr">
+   <div class="grid mkgrid" style="grid-template-columns:1fr 1fr">
     <div class="fsec"><div class="fl">Brand name</div><input type="text" id="m-brand" value="${esc(m.brand)}" style="width:100%" placeholder="e.g. TT Technologies"></div>
     <div class="fsec"><div class="fl">Website</div><input type="text" id="m-website" value="${esc(m.website)}" style="width:100%" placeholder="https://…"></div>
     <div class="fsec"><div class="fl">Target audience</div><input type="text" id="m-audience" value="${esc(m.audience)}" style="width:100%" placeholder="e.g. small businesses in Gujarat"></div>
@@ -2551,6 +2576,11 @@ function openMore(){const acts=[...document.querySelectorAll('#cact button')];
     d.querySelector('[data-opt]').onclick=()=>{closeDrawer();setTimeout(openComposerOptions,250)};
     d.querySelectorAll('[data-i]').forEach(x=>x.onclick=()=>{closeDrawer();setTimeout(()=>acts[+x.dataset.i].click(),200)})})}
 let NEW_CWD=null;
+const isPhone=()=>matchMedia('(max-width:900px)').matches;
+function clampList(box,sel,n,unit){if(!box||!isPhone())return;const items=[...box.querySelectorAll(sel)];if(items.length<=n+3)return;
+  const rest=items.slice(n);rest.forEach(x=>x.classList.add('clh'));const b=document.createElement('button');b.type='button';b.className='btn sm morebtn';
+  b.textContent=`Show ${rest.length} more${unit?' '+unit:''}`;b.onclick=e=>{e.stopPropagation();rest.forEach(x=>x.classList.remove('clh'));b.remove()};
+  const t=items[0].closest('table');(t||box).insertAdjacentElement(t?'afterend':'beforeend',b)}
 // ---- "New session" popup: pick server → folder → mode → Start (bottom sheet on phones) ----
 async function openNewPicker(){
   if(!ME||!can('new'))return;if(isMkt())return go('code','new');

@@ -278,6 +278,13 @@
 .dg{border:1px solid rgba(var(--acc-rgb),.22)!important}
 .vz-t th{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;color:var(--dim)}
 .vz-t tbody tr{transition:background .15s}.vz-t tbody tr.click:hover{background:var(--hover)}
+.vz-fold{border-radius:18px}.vz-fold>summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:2px;padding:14px 44px 14px 16px;background:var(--card);border-radius:18px;box-shadow:0 1px 2px rgba(60,50,30,.05),0 6px 18px -12px rgba(60,50,30,.2);position:relative;-webkit-tap-highlight-color:transparent}
+.vz-fold>summary::-webkit-details-marker{display:none}
+.vz-fold>summary::after{content:"";position:absolute;right:18px;top:50%;width:9px;height:9px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:translateY(-70%) rotate(45deg);transition:transform .2s}
+.vz-fold[open]>summary::after{transform:translateY(-30%) rotate(-135deg)}
+.vz-fold>summary .vz-sec{margin:0!important}.vz-fold-h{font-size:12.5px;color:var(--mute)}
+.vz-fold[open]{display:flex;flex-direction:column;gap:16px}
+.vz-fold>summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .vz-fleet-c{border-radius:14px!important;transition:transform .15s,box-shadow .15s}.vz-fleet-c:hover{transform:translateY(-1px);box-shadow:0 8px 20px -14px rgba(60,50,30,.4)}
 @media(max-width:900px){
   .vz-hero{padding:18px 16px 14px;border-radius:20px}
@@ -352,6 +359,7 @@
 
   let days = +(localStorage.getItem('devhub-days') || 30), refreshTimer = null, lastData = null;
 
+  const openFolds = new Set();
   window.renderDashboard = async function () {
     clearInterval(refreshTimer);
     if (!lastData || lastData.server !== SRV) main.innerHTML = '<div class="empty">Building dashboard… (first load reads every transcript)</div>';
@@ -484,12 +492,29 @@
       root.append(card('Recent activity', null, [feed, el('a', { href: '#audit', class: 'small', text: 'Full activity log →' })]));
     } else root.append(liveCard);
 
+    // phone: the long detail sections fold into tap-to-open groups so the page is short
+    if (matchMedia('(max-width:900px)').matches) {
+      const FOLD = { 'Usage details': 'charts, models, tools, folders, top sessions', 'Servers & health': 'live processes, CPU, memory, disk, servers', 'People & activity': 'developers and recent activity' };
+      let cur = null;
+      for (const n of [...root.children]) {
+        if (n.classList.contains('vz-sec')) {
+          const t = n.firstChild.textContent;
+          if (FOLD[t]) {
+            const d = el('details', { class: 'vz-fold' }); if (openFolds.has(t)) d.open = true;
+            d.addEventListener('toggle', () => { d.open ? openFolds.add(t) : openFolds.delete(t); });
+            root.insertBefore(d, n); const sm = el('summary'); sm.append(n, el('span', { class: 'vz-fold-h', text: FOLD[t] })); d.append(sm); cur = d; continue;
+          }
+          cur = null; continue;
+        }
+        if (cur) cur.append(n);
+      }
+    }
     main.replaceChildren(root);
     const t0 = Date.now();
     refreshTimer = setInterval(() => {
       if (view !== 'overview') return clearInterval(refreshTimer);
       const s = Math.round((Date.now() - t0) / 1000); upd.textContent = `Updated ${s < 5 ? 'just now' : s + ' s ago'} · auto-refresh 30 s`;
-      if (s >= 30 && !document.hidden && !document.querySelector('.vz-root details[open]') && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('.mw'))) window.renderDashboard();
+      if (s >= 30 && !document.hidden && !document.querySelector('.vz-root details.vz-table[open]') && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('.mw'))) window.renderDashboard();
     }, 5000);
   };
 })();
