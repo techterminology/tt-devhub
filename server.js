@@ -606,7 +606,7 @@ function handleLine(job, l) {
     job.cost = j.total_cost_usd ?? null; job.resultOk = j.subtype === 'success' && !j.is_error; job.resultSeen = true;
     // an interactive run waits for more input after its answer: end it now that the turn is done
     if (job.interactive && !job.endedAt && job.pid) setTimeout(() => { try { process.kill(-job.pid, 'SIGTERM'); } catch {} }, 300);
-    push({ k: 'done', text: `Finished: ${j.subtype}${j.num_turns ? `, ${j.num_turns} turns` : ''}${j.total_cost_usd != null ? `, $${j.total_cost_usd.toFixed(4)}` : ''}` });
+    push({ k: 'done', text: `Finished: ${j.subtype}${j.num_turns ? `, ${j.num_turns} turns` : ''}` });
   }
 }
 function tailJob(job) {
@@ -1013,7 +1013,7 @@ function startJob({ prompt, cwd, resume, permissionMode, model, name, owner, eff
 })();
 const jobView = j => ({ id: j.id, pid: j.pid, cwd: j.cwd, owner: j.owner, resume: j.resume, sessionId: j.sessionId, prompt: j.prompt, permissionMode: j.permissionMode,
   model: j.model, effort: j.effort, fork: j.fork, queue: queueView(j), next: j.next || null, pending: j.pending ? permView(j.pending, j) : null, approver: j.approver || 'self', eventCount: (j.evBase || 0) + (j.events ? j.events.length : 0),
-  startedAt: j.startedAt, endedAt: j.endedAt, exitCode: j.exitCode, running: j.endedAt == null, cost: j.cost, lastText: j.endedAt != null ? String(j.lastText || '').slice(-3000) : undefined, waitingUntil: j.waitingUntil || null });
+  startedAt: j.startedAt, endedAt: j.endedAt, exitCode: j.exitCode, running: j.endedAt == null, lastText: j.endedAt != null ? String(j.lastText || '').slice(-3000) : undefined, waitingUntil: j.waitingUntil || null });
 function scopedJob(u, id) {
   const j = jobs.get(+id);
   if (!j || (!isAdmin(u) && j.owner !== u.username)) throw err(404, 'job not found');
@@ -2827,10 +2827,10 @@ route('GET', /^\/api\/agent\/claude-account$/, async (req, m, url, u) => {
     usage: accountOrder().map(a => ({ id: a.id, name: a.name, usage: usageView(a.id) })),
     hist: Object.fromEntries(accountOrder().map(a => [a.id, (usageHist()[a.id] || []).filter(x => x[0] > now - 7 * 864e5)])),
     stats: (() => { const out = {}, d0 = new Date(now + 5.5 * 3600e3).toISOString().slice(0, 10);
-      for (const j of jobs.values()) { if (!j.account || j.startedAt < now - 7 * 864e5) continue; const o = (out[j.account.id] ||= { runs7d: 0, runsToday: 0, fails7d: 0, cost7d: 0, mins7d: 0, last: 0 });
-        o.runs7d++; if (new Date(j.startedAt + 5.5 * 3600e3).toISOString().slice(0, 10) === d0) o.runsToday++; if (j.endedAt && j.exitCode && !j.stopped) o.fails7d++; o.cost7d += j.cost || 0;
+      for (const j of jobs.values()) { if (!j.account || j.startedAt < now - 7 * 864e5) continue; const o = (out[j.account.id] ||= { runs7d: 0, runsToday: 0, fails7d: 0, mins7d: 0, last: 0 });
+        o.runs7d++; if (new Date(j.startedAt + 5.5 * 3600e3).toISOString().slice(0, 10) === d0) o.runsToday++; if (j.endedAt && j.exitCode && !j.stopped) o.fails7d++;
         if (j.endedAt) o.mins7d += (j.endedAt - j.startedAt) / 60e3; o.last = Math.max(o.last, j.startedAt); }
-      for (const o of Object.values(out)) { o.cost7d = Math.round(o.cost7d * 100) / 100; o.mins7d = Math.round(o.mins7d); } return out; })(),
+      for (const o of Object.values(out)) { o.mins7d = Math.round(o.mins7d); } return out; })(),
     events: (await auditRows(now - 7 * 864e5)).filter(r => /^(claude-auto-switch|claude-resumed|claude-resume-scheduled|run-retry|run-retry-scheduled|claude-cli-update|claude-account)/.test(r.action)).slice(-40).reverse()
       .map(r => ({ ts: r.ts, action: r.action, server: SERVER_NAME, to: r.to || r.use || null, attempt: r.attempt || null, error: r.error || null })),
     retry: retryCfg(), ownEmail,
@@ -3837,7 +3837,7 @@ const baseUser = n => String(n || '').replace(/^hub:/, '');
 // every portal run on every server, for one person (or everyone) since a time
 async function fleetJobs(sinceMs, who) {
   const pick = (list, server) => (Array.isArray(list) ? list : []).filter(j => j.startedAt >= sinceMs && (!who || baseUser(j.owner) === who))
-    .map(j => ({ server, id: j.id, owner: baseUser(j.owner), cwd: j.cwd, prompt: j.prompt, lastText: j.lastText || '', startedAt: j.startedAt, endedAt: j.endedAt, exitCode: j.exitCode, cost: j.cost, running: j.running, model: j.model }));
+    .map(j => ({ server, id: j.id, owner: baseUser(j.owner), cwd: j.cwd, prompt: j.prompt, lastText: j.lastText || '', startedAt: j.startedAt, endedAt: j.endedAt, exitCode: j.exitCode, running: j.running, model: j.model }));
   const out = pick([...jobs.values()].map(jobView), SERVER_NAME);
   await Promise.all(Object.entries(servers).map(async ([name, srv]) => { try { out.push(...pick(await remoteJson(srv, ADMIN, '/api/jobs?full=1&since=' + Math.floor(sinceMs || 0), 20000), name)); } catch {} }));
   return out.sort((a, b) => a.startedAt - b.startedAt);
@@ -3848,7 +3848,7 @@ route('GET', /^\/api\/team-usage$/, async (req, m, url, u) => {
   const since = Date.now() - days * 864e5, rows = await auditRows(since);
   const dayKeys = []; for (let i = days - 1; i >= 0; i--) dayKeys.push(istDay(Date.now() - i * 864e5));
   const people = {};
-  const P = n => (people[n] ||= { username: n, prompts: 0, runs: 0, uploads: 0, logins: 0, requests: 0, servers: {}, folders: {}, perDay: Object.fromEntries(dayKeys.map(k => [k, 0])), last: 0, cost: 0 });
+  const P = n => (people[n] ||= { username: n, prompts: 0, runs: 0, uploads: 0, logins: 0, requests: 0, servers: {}, folders: {}, perDay: Object.fromEntries(dayKeys.map(k => [k, 0])), last: 0 });
   for (const n of [ADMIN_USERNAME, ...Object.keys(users)]) P(n);
   for (const r of rows) {
     const n = baseUser(r.user); if (!people[n] && !users[n] && n !== ADMIN_USERNAME) continue;
@@ -3864,11 +3864,10 @@ route('GET', /^\/api\/team-usage$/, async (req, m, url, u) => {
     else if (r.action === 'upload') p.uploads++;
     else if (/^request/.test(r.action)) p.requests++;
   }
-  for (const j of [...jobs.values()]) if (j.startedAt >= since && j.cost) { const n = baseUser(j.owner); if (people[n]) people[n].cost += j.cost; }
   const list = Object.values(people).map(p => {
     const u0 = users[p.username];
     return { username: p.username, kind: p.username === ADMIN_USERNAME ? 'admin' : (u0 && u0.kind) || 'developer', disabled: !!(u0 && u0.disabled),
-      prompts: p.prompts, runs: p.runs, uploads: p.uploads, logins: p.logins, requests: p.requests, cost: Math.round(p.cost * 100) / 100,
+      prompts: p.prompts, runs: p.runs, uploads: p.uploads, logins: p.logins, requests: p.requests,
       activeDays: Object.values(p.perDay).filter(Boolean).length, last: p.last || (u0 && u0.lastLogin ? Date.parse(u0.lastLogin) : 0),
       servers: Object.entries(p.servers).sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name, n })),
       folders: Object.entries(p.folders).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([f, n]) => ({ folder: f.replace(/^\/home\/[^/]+/, '~'), n })),
@@ -3898,7 +3897,7 @@ async function buildDigest(who, day) {
     const start = Date.parse(day + 'T00:00:00+05:30'), end = start + 864e5;
     const list = (await fleetJobs(start, who)).filter(j => j.startedAt < end);
     if (!list.length) { digests[key] = { at: Date.now(), empty: true, runs: 0 }; saveDigests(); return digests[key]; }
-    const lines = list.slice(-40).map((j, i) => `#${i + 1} [${new Date(j.startedAt + 5.5 * 3600e3).toISOString().slice(11, 16)} IST · server ${j.server} · folder ${String(j.cwd || '').replace(/^\/home\/[^/]+/, '~')} · ${j.running ? 'still running' : j.exitCode ? 'FAILED' : 'done'}${j.cost ? ` · $${j.cost.toFixed(2)}` : ''}]
+    const lines = list.slice(-40).map((j, i) => `#${i + 1} [${new Date(j.startedAt + 5.5 * 3600e3).toISOString().slice(11, 16)} IST · server ${j.server} · folder ${String(j.cwd || '').replace(/^\/home\/[^/]+/, '~')} · ${j.running ? 'still running' : j.exitCode ? 'FAILED' : 'done'}]
 PROMPT: ${String(j.prompt || '').replace(/\n\nAttached files[\s\S]*$/, ' [+attached files]').slice(0, 400)}
 CLAUDE'S LAST WORDS: ${String(j.lastText || '').replace(/\s+/g, ' ').slice(-500) || '(none)'}`).join('\n\n');
     const prompt = `You write a short end-of-day summary for "${who}", a member of a software team who gives tasks to Claude Code through a web portal.
@@ -3911,7 +3910,7 @@ Below are all the Claude runs they started on ${day} (India time). Prompts are o
 RUNS:
 ${lines}`;
     const a = await reqAiCall(prompt, reqAiCfg().model || 'sonnet', DIGEST_SCHEMA);
-    const stats = { runs: list.length, failed: list.filter(j => j.exitCode).length, cost: Math.round(list.reduce((s, j) => s + (j.cost || 0), 0) * 100) / 100,
+    const stats = { runs: list.length, failed: list.filter(j => j.exitCode).length,
       servers: [...new Set(list.map(j => j.server))], folders: [...new Set(list.map(j => String(j.cwd || '').replace(/^\/home\/[^/]+/, '~')))].slice(0, 8) };
     digests[key] = { at: Date.now(), ...a, stats }; saveDigests();
     return digests[key];

@@ -203,7 +203,7 @@ pre{margin:0;padding:11px 13px;overflow:auto;font:12.5px/1.55 ui-monospace,SFMon
 .cbar{display:flex;align-items:center;gap:6px;padding:6px 8px 8px;flex-wrap:wrap}
 .chip{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:12px;color:var(--mute);outline:none;max-width:190px}
 .chip:hover,.chip:focus{color:var(--ink);border-color:var(--line2)}
-.cwd{font:12px ui-monospace,Menlo,monospace;width:250px}
+.cwd{font:12px ui-monospace,Menlo,monospace;width:250px;flex:0 1 250px;min-width:110px}
 .send{margin-left:auto;width:36px;height:36px;border-radius:11px;border:0;background:var(--acc);color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 4px 16px rgba(var(--acc-rgb),.35)}
 .send:hover{background:var(--acc-h)}.cbar .send.stop{margin-left:auto}.cbar .send.stop+.send{margin-left:0}
 .mic{flex:none;width:36px;height:36px;border-radius:11px;border:1px solid var(--line2);background:var(--card2);color:var(--mute);display:grid;place-items:center;cursor:pointer;margin-left:auto}
@@ -327,6 +327,7 @@ pre{margin:0;padding:11px 13px;overflow:auto;font:12.5px/1.55 ui-monospace,SFMon
   .comp .cbar{display:contents}.comp .atray,.comp .wave{order:0;flex:1 1 100%}.comp #attb{order:1;width:44px;height:44px;border-radius:50%;background:var(--card2);border-color:var(--line)}
   .comp textarea{order:2;flex:1 1 0;min-width:0;min-height:44px!important;padding:11px 6px 6px!important}
   .comp .optsb,.comp #cwd{display:none!important}.comp .mic{order:3;margin-left:0;border-radius:50%;width:44px!important;height:44px!important;background:var(--card2)}
+  .comp .mtog{order:0;flex:1 1 100%;background:none;border:0;padding:2px 4px 2px;gap:6px}.comp .mtog button{height:30px!important;border:1px solid var(--line);background:var(--card2)}.comp .mtog button.on{background:var(--card);border-color:currentColor}
   .comp #stopb{order:4;border-radius:50%;width:44px!important;height:44px!important}.comp #send{order:5;border-radius:50%;width:44px!important;height:44px!important}
   body .bottomnav{left:12px;right:12px;bottom:calc(8px + env(safe-area-inset-bottom));border:1px solid var(--line);border-radius:999px;padding:6px!important;box-shadow:0 8px 28px rgba(60,50,30,.12)}
   body .bottomnav>button{border-radius:999px;padding:6px 0}body .bottomnav>button.on{background:var(--acc-bg)}
@@ -381,6 +382,8 @@ pre{margin:0;padding:11px 13px;overflow:auto;font:12.5px/1.55 ui-monospace,SFMon
 @media(max-width:900px){.comp .coachb{order:1;width:44px;height:44px;border-radius:50%}.coach{margin:0 2px 8px}}
 .mic.busy{pointer-events:none;opacity:.7;animation:none}.mic.busy svg{animation:spin 1s linear infinite}
 .sideclose{display:none}
+.mtog{display:inline-flex;flex:0 0 auto;background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:2px;gap:2px}.mtog[hidden]{display:none!important}.mtog button{border:0;background:transparent;border-radius:999px;padding:3px 10px;font-size:12px;color:var(--mute);cursor:pointer;white-space:nowrap;transition:background .15s,color .15s}.mtog button:hover{color:var(--ink,#111)}.mtog button.on{background:var(--card);color:var(--ink,#111);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}.mtog button[data-m=auto].on{color:#0a7a3d}.mtog button[data-m=default].on{color:#b45309}.mtog .mmore.on{color:var(--acc)}.cbar.hasmtog #mode{display:none}.mtog button:focus-visible{outline:2px solid var(--acc,#2563eb);outline-offset:1px}
+@media(max-width:900px){.cbar .mtog button{padding:0 9px;height:32px;font-size:12.5px}}
 .optsb{display:none;align-items:center;gap:6px;cursor:pointer;max-width:none!important}.srvsel2{display:none}
 .sheetsel{width:100%;padding:12px;border-radius:11px;border:1px solid var(--line2);background:var(--card);font-size:16px}
 @media(max-width:900px){
@@ -1231,7 +1234,7 @@ V.live=async()=>{
    ${running.length||recent.length?`<h3 style="margin:22px 0 10px">Portal runs</h3><div class="card tablecard"><table><thead><tr><th>Prompt</th>${isAdm()?'<th class="hide-sm">By</th>':''}<th class="hide-sm">Model · mode</th><th>Status</th><th class="num">Started</th></tr></thead><tbody>
    ${[...running,...recent].map(j=>`<tr class="${j.sessionId?'click':''}" data-sid="${j.sessionId||''}"><td><div class="title">${esc(j.prompt)}</div><div class="mono dim">${esc((j.cwd||'').replace(/^\/home\/[^/]+/,'~'))}</div></td>${isAdm()?`<td class="hide-sm">${esc(j.owner)}</td>`:''}
    <td class="small mute hide-sm">${esc((j.model||'default').replace('claude-',''))} · ${esc(j.permissionMode)}${j.effort?' · '+esc(j.effort):''}</td>
-   <td>${j.running?'<span class="pill busy"><span class="dot"></span>working</span>':`<span class="pill ${j.exitCode?'err':'live'}">${j.exitCode?'failed':'done'}</span>`}${j.cost!=null?` <span class="small dim">$${j.cost.toFixed(3)}</span>`:''}</td>
+   <td>${j.running?'<span class="pill busy"><span class="dot"></span>working</span>':`<span class="pill ${j.exitCode?'err':'live'}">${j.exitCode?'failed':'done'}</span>`}</td>
    <td class="num small mute">${agoS(j.startedAt)}</td></tr>`).join('')}</tbody></table></div>`:''}</div>`;
    main.querySelectorAll('[data-stop]').forEach(b=>b.onclick=async e=>{e.stopPropagation();const pid=b.dataset.stop;if(!confirm(`Stop Claude process ${pid}?`))return;
      try{await post(`/api/processes/${pid}/stop`);toast('Stop signal sent');setTimeout(draw,1200)}catch(er){toast(er.message)}});
@@ -1874,13 +1877,13 @@ V.accounts=async()=>{if(!isAdm())return go('code');
     for(const s of D.servers){if(s.error)continue;const st=s.status||{};
       for(const u of (s.usage||[{id:'own',name:'server login'}])){const v=vault[u.id],email=u.id==='own'?(st.email||s.ownEmail||null):(v&&v.email)||null;
         const key=email||(u.id==='own'?'own@'+s.server:u.id);
-        const a=A[key]||(A[key]={key,email,name:v?v.name:(email?email.split('@')[0]:'Login on '+s.server),plan:v?v.plan:st.plan,vid:v?v.id:null,last4:v?v.last4:null,expires:u.id==='own'?st.expires:null,servers:[],usage:null,hist:[],runsToday:0,runs7d:0,fails7d:0,cost7d:0,mins7d:0,limitedUntil:0,last:0});
+        const a=A[key]||(A[key]={key,email,name:v?v.name:(email?email.split('@')[0]:'Login on '+s.server),plan:v?v.plan:st.plan,vid:v?v.id:null,last4:v?v.last4:null,expires:u.id==='own'?st.expires:null,servers:[],usage:null,hist:[],runsToday:0,runs7d:0,fails7d:0,mins7d:0,limitedUntil:0,last:0});
         if(!a.plan&&u.id==='own')a.plan=st.plan;if(v&&!a.vid){a.vid=v.id;a.last4=v.last4;a.name=v.name}
         a.servers.push({server:s.server,own:u.id==='own',inUse:s.now&&s.now.id===u.id});
         if(u.usage&&(!a.usage||u.usage.at>a.usage.at))a.usage=u.usage;
-        a.hist.push(...((s.hist||{})[u.id]||[]));const x=(s.stats||{})[u.id];if(x){a.runsToday+=x.runsToday;a.runs7d+=x.runs7d;a.fails7d+=x.fails7d;a.cost7d+=x.cost7d;a.mins7d+=x.mins7d;a.last=Math.max(a.last,x.last)}
+        a.hist.push(...((s.hist||{})[u.id]||[]));const x=(s.stats||{})[u.id];if(x){a.runsToday+=x.runsToday;a.runs7d+=x.runs7d;a.fails7d+=x.fails7d;a.mins7d+=x.mins7d;a.last=Math.max(a.last,x.last)}
         const l=(s.limited||[]).find(l=>l.id===u.id);if(l)a.limitedUntil=Math.max(a.limitedUntil,l.until)}}
-    for(const v of D.accounts){if(!Object.values(A).some(a=>a.vid===v.id))A[v.email||v.id]={key:v.id,email:v.email,name:v.name,plan:v.plan,vid:v.id,last4:v.last4,servers:[],usage:null,hist:[],runsToday:0,runs7d:0,fails7d:0,cost7d:0,mins7d:0,limitedUntil:0,last:0}}
+    for(const v of D.accounts){if(!Object.values(A).some(a=>a.vid===v.id))A[v.email||v.id]={key:v.id,email:v.email,name:v.name,plan:v.plan,vid:v.id,last4:v.last4,servers:[],usage:null,hist:[],runsToday:0,runs7d:0,fails7d:0,mins7d:0,limitedUntil:0,last:0}}
     const L=Object.values(A);for(const a of L)a.hist.sort((p,q)=>p[0]-q[0]);return L};
   const draw=()=>{if(!D)return;const L=build(),cut=D.switchAt||98,live=D.servers.filter(s=>!s.error),ev=D.servers.flatMap(s=>s.events||[]).sort((a,b)=>b.ts.localeCompare(a.ts));
     const pct=a=>a.usage&&a.usage.fiveHour?a.usage.fiveHour.pct:null,full=L.filter(a=>a.limitedUntil>Date.now()||(pct(a)||0)>=cut).length;
@@ -2365,7 +2368,7 @@ V.code=async arg=>{
       <div class="compwrap"><div id="cbanner"></div><div id="cqueue"></div><div class="cstatus" id="cstatus"></div><div id="ccoach"></div>
        <div class="comp" id="comp"><div class="atray" id="atray" hidden></div><textarea id="ta" rows="2"></textarea><div class="wave" id="wave" hidden><span class="wdot"></span><canvas id="wavec"></canvas><span class="wtime" id="wtime">0:00</span><button type="button" class="wbtn wx" id="wcancel" title="Cancel — discard this recording">${ic('x','sm')}</button><button type="button" class="wbtn wok" id="wdone" title="Done — stop and turn it into text">${ic('check','sm')}</button><div class="wtxt" id="wtxt"><span class="wph">Listening… start speaking</span></div></div>
         <div class="cbar"><button class="attb" id="attb" type="button" title="Attach images, documents or any file (or paste / drop them here)">${ic('clip')}</button><button class="attb coachb" id="coachb" type="button" title="✨ Check my prompt — Claude suggests a clearer version">${ic('sparkle')}</button><input type="file" id="afile" multiple hidden><input class="chip cwd" id="cwd" list="cwds" placeholder="Working folder"><datalist id="cwds"></datalist>
-         <button class="chip optsb" id="optsb" type="button">${ic('sliders','sm')}<span id="optsl"></span></button><select class="chip" id="model" title="Model"></select><select class="chip" id="mode" title="Permission mode"></select><select class="chip" id="effort" title="Effort"></select>
+         <button class="chip optsb" id="optsb" type="button">${ic('sliders','sm')}<span id="optsl"></span></button><select class="chip" id="model" title="Model"></select><select class="chip" id="mode" title="Permission mode"></select><span class="mtog" id="mtog" hidden><button type="button" data-m="auto" title="Auto — Claude works on its own (with safety checks)">⚡ Auto</button><button type="button" data-m="default" title="Ask — Claude asks you before every change">✋ Ask</button><button type="button" class="mmore" title="More modes: Accept edits, Plan only">⋯</button></span><select class="chip" id="effort" title="Effort"></select>
          <button class="mic" id="micb" title="Speak in Gujarati, Hindi or English — it stops by itself when you pause">${ic('mic')}</button><button class="send stop" id="stopb" title="Stop Claude (also clears the queue)" style="display:none">${ic('stop')}</button><button class="send" id="send" title="Send (Enter)">${ic('up')}</button></div></div><div class="chint"><kbd>Enter</kbd> send · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · paste or drop images & files to attach</div></div><div class="dropov">${ic('clip')}&nbsp; Drop files to attach</div></div></div>`;
     C={id:null,stream:null,runTimer:null,sess:[],jobs:[]};
     const okModels=ME.models&&ME.models.length?ME.models:null;
@@ -2375,7 +2378,8 @@ V.code=async arg=>{
     $('#effort').innerHTML=EFF.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
     if([...$('#model').options].some(o=>o.value===pref('model')))$('#model').value=pref('model');
     $('#mode').value=modes.includes(pref('mode'))?pref('mode'):modes[0];$('#effort').value=pref('effort')||'';
-    for(const k of ['model','mode','effort'])$('#'+k).onchange=e=>pref(k,e.target.value);
+    for(const k of ['model','mode','effort'])$('#'+k).onchange=e=>{pref(k,e.target.value);updOptsLabel()};
+    $('#mtog').querySelector('.mmore').onclick=openComposerOptions;$('#mtog').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{$('#mode').value=b.dataset.m;pref('mode',b.dataset.m);updOptsLabel();toast(b.dataset.m==='auto'?'Auto mode — Claude works on its own':'Ask mode — Claude asks before each change')});
     if(isMkt()){$('#mode').style.display='none';$('#effort').style.display='none';$('#cwd').style.display='none';if($('#model').options.length<2)$('#model').style.display='none';
       if($('#cnew'))$('#cnew').lastChild.textContent='New chat';}
     if($('#cnew'))$('#cnew').onclick=()=>go('code','new');$('#cq').oninput=drawCList;$('#cproj').onchange=e=>{localStorage.setItem('devhub-proj-'+SRV,e.target.value);drawCList()};$('#cback').onclick=()=>{setChatMode('list');history.replaceState(null,'','#code')};
@@ -2395,8 +2399,13 @@ V.code=async arg=>{
 function setChatMode(m){const cv=$('#codeview');if(!cv)return;cv.classList.toggle('listmode',m==='list');
   document.body.classList.toggle('in-chat',m==='chat'&&matchMedia('(max-width:900px)').matches)}
 // model / mode / effort in one button + bottom sheet on phones
-function updOptsLabel(){const l=$('#optsl');if(!l)return;const mo=$('#model'),md=$('#mode');
-  l.textContent=[md&&md.style.display!=='none'?MODE_L[md.value]:'',mo&&mo.options.length?mo.options[mo.selectedIndex].text:''].filter(Boolean).join(' · ')}
+function updMtog(){const t=$('#mtog'),md=$('#mode');if(!t||!md)return;const ok=md.style.display!=='none'&&[...md.options].some(o=>o.value==='auto')&&[...md.options].some(o=>o.value==='default');t.hidden=!ok;
+  const bar=t.closest('.cbar');if(bar)bar.classList.toggle('hasmtog',ok);
+  t.querySelectorAll('[data-m]').forEach(b=>{const on=b.dataset.m===md.value;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+  const more=t.querySelector('.mmore'),extra=!['auto','default'].includes(md.value);
+  if(more){more.hidden=md.options.length<3;more.classList.toggle('on',extra);more.textContent=extra?MODE_L[md.value]+' ▾':'⋯'}}
+function updOptsLabel(){updMtog();const l=$('#optsl');if(!l)return;const mo=$('#model'),md=$('#mode'),tg=$('#mtog');
+  l.textContent=[md&&md.style.display!=='none'&&(!tg||tg.hidden)?MODE_L[md.value]:'',mo&&mo.options.length?mo.options[mo.selectedIndex].text:''].filter(Boolean).join(' · ')}
 function openComposerOptions(){const sel=id=>{const s=$('#'+id);if(!s||s.style.display==='none'||!s.options.length)return'';
     return `<div class="fsec"><div class="fl">${{model:'Model',mode:'Permission mode',effort:'Effort'}[id]}</div><select class="sheetsel" data-for="${id}">${[...s.options].map(o=>`<option value="${esc(o.value)}" ${o.value===s.value?'selected':''}>${esc(o.text)}</option>`).join('')}</select></div>`};
   openDrawer(`<div class="dh">${ic('sliders')}<b style="flex:1">Chat options</b><button class="iconbtn" data-close>${ic('x')}</button></div><div class="db">${sel('model')}${sel('mode')}${sel('effort')}
@@ -2583,7 +2592,7 @@ function attachJob(job,from,o={}){
       box.insertAdjacentHTML('beforeend',`<div class="u">${esc(m.prompt)}</div>`);$('#cscroll').scrollTop=1e9;
       api('/api/jobs?session='+encodeURIComponent(C.id||'')).then(js=>js.find(x=>x.id===m.job)).catch(()=>null).then(nj=>{if(C)attachJob(nj||{id:m.job,queue:[],startedAt:Date.now()},0)});return}
     else{if((m.k==='assistant'||m.k==='tool')&&live){live.remove();live=null}
-      if(m.k==='tool')C.activity='Running '+m.name;if(m.k==='result')C.activity='Thinking';if(m.k==='done')doneText=m.text;
+      if(m.k==='tool')C.activity='Running '+m.name;if(m.k==='result')C.activity='Thinking';if(m.k==='done')doneText=String(m.text||'').replace(/, \$[\d.]+/g,'');
       if(m.k!=='exit'&&m.k!=='done')renderMsg(m,box)}
     if(stick)$('#cscroll').scrollTop=1e9};
   es.addEventListener('end',()=>{es.close();if(!C||!C.stream||C.stream.job!==job.id)return;if(live)live.classList.remove('typing');finishTools(box);C.stream=null;C.jobStart=null;setStatus(false,doneText);drawQueue([]);refreshCList();
