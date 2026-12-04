@@ -2911,19 +2911,51 @@ function mdOfLine(r) {
   if (r.type === 'custom-title') return `\n_Renamed to “${r.customTitle}”_\n`;
   return '';
 }
-async function writeSessionCopy(dir, s, server, lines) { // lines: async iterable of raw jsonl lines
-  const base = path.join(dir, `${sessDay(s)}_${s.id}`), tmpJ = base + '.jsonl.part', tmpM = base + '.md.part';
-  const j = fs.createWriteStream(tmpJ, { mode: 0o600 }), md = fs.createWriteStream(tmpM, { mode: 0o600 });
-  md.write(`# ${(s.customTitle || s.title || s.aiTitle || s.firstPrompt || 'Session').replace(/\s+/g, ' ').slice(0, 120)}\n\n` +
-    `- Session: \`${s.id}\`\n- Server: ${server}\n- Folder: \`${s.cwd}\`\n- Started: ${s.first || '?'}\n- Last activity: ${new Date(s.mtime || Date.now()).toISOString()}\n- Resume: \`claude --resume ${s.id}\` (in that folder)\n`);
-  for await (const line of lines) { if (!line.trim()) continue; const clean = maskSecrets(line);
-    if (!j.write(clean + '\n')) await new Promise(r => j.once('drain', r));
-    let o; try { o = JSON.parse(clean); } catch { continue; } const t = mdOfLine(o); if (t) md.write(t); }
-  await Promise.all([new Promise(r => j.end(r)), new Promise(r => md.end(r))]);
-  await fsp.rename(tmpJ, base + '.jsonl'); await fsp.rename(tmpM, base + '.md');
+// a session file only grows: read it in chunks of whole lines, so big ones (hundreds of MB) copy in steps and later runs only fetch the new part
+const RAW_CHUNK = 8 * 1024 * 1024;
+async function rawChunk(file, from, max) {
+  max = Math.min(Math.max(max | 0, 65536), 32 * 1024 * 1024); from = Math.max(0, from | 0);
+  const fh = await fsp.open(file, 'r');
+  try {
+    const size = (await fh.stat()).size; if (from >= size) return { buf: Buffer.alloc(0), more: false };
+    const b = Buffer.alloc(Math.min(max, size - from)); const { bytesRead } = await fh.read(b, 0, b.length, from);
+    let buf = b.subarray(0, bytesRead);
+    if (from + bytesRead < size) { const i = buf.lastIndexOf(10); if (i >= 0) buf = buf.subarray(0, i + 1); } // whole lines only
+    else { const i = buf.lastIndexOf(10); buf = i >= 0 ? buf.subarray(0, i + 1) : Buffer.alloc(0); } // last line may still be being written
+    return { buf, more: from + buf.length < size && buf.length > 0 };
+  } finally { await fh.close(); }
 }
-async function* linesOf(stream) { let buf = ''; stream.setEncoding && stream.setEncoding('utf8');
-  for await (const c of stream) { buf += c; let i; while ((i = buf.indexOf('\n')) >= 0) { yield buf.slice(0, i); buf = buf.slice(i + 1); } } if (buf) yield buf; }
+async function copySession(dir, s, server, srv, old) {
+  const base = path.join(dir, `${sessDay(s)}_${s.id}`), J = base + '.jsonl', M = base + '.md';
+  const append = !!(old && old.off && s.size >= old.off && old.day === sessDay(s) && fs.existsSync(J) && fs.existsSync(M));
+  let off = append ? old.off : 0;
+  const j0 = append ? fs.statSync(J).size : 0, m0 = append ? fs.statSync(M).size : 0; // to undo a half-done append
+  const j = fs.createWriteStream(append ? J : J + '.part', { flags: append ? 'a' : 'w', mode: 0o600 }), md = fs.createWriteStream(append ? M : M + '.part', { flags: append ? 'a' : 'w', mode: 0o600 });
+  const done = Promise.all([new Promise((r, e) => j.on('close', r).on('error', e)), new Promise((r, e) => md.on('close', r).on('error', e))]);
+  if (!append) md.write(`# ${(s.customTitle || s.title || s.aiTitle || s.firstPrompt || 'Session').replace(/\s+/g, ' ').slice(0, 120)}\n\n` +
+    `- Session: \`${s.id}\`\n- Server: ${server}\n- Folder: \`${s.cwd}\`\n- Started: ${s.first || '?'}\n- Resume: \`claude --resume ${s.id}\` (in that folder)\n`);
+  try {
+    const local = srv ? null : await findSession(s.id); if (!srv && !local) throw new Error('session file gone');
+    for (let guard = 0; guard < 400; guard++) {
+      let buf, more;
+      if (srv) {
+        const r = await remoteCall(srv, ADMIN, 'GET', `/api/sessions/${s.id}/raw?from=${off}&max=${RAW_CHUNK}`, null, 180000);
+        let t = ''; for await (const c of r) t += c;
+        if (r.statusCode !== 200) throw new Error(r.statusCode === 404 ? 'agent needs the latest DevHub update' : 'HTTP ' + r.statusCode);
+        buf = t; more = (r.headers || {})['x-more'] === '1';
+      } else { const c = await rawChunk(local.file, off, RAW_CHUNK); buf = c.buf.toString('utf8'); more = c.more; }
+      if (!buf) break;
+      off += Buffer.byteLength(buf);
+      for (const line of buf.split('\n')) { if (!line.trim()) continue; const clean = maskSecrets(line);
+        if (!j.write(clean + '\n')) await new Promise(r => j.once('drain', r));
+        let o; try { o = JSON.parse(clean); } catch { continue; } const t = mdOfLine(o); if (t) md.write(t); }
+      if (!more) break;
+    }
+  } catch (e) { j.end(); md.end(); await done.catch(() => {}); if (!append) { fsp.rm(J + '.part', { force: true }); fsp.rm(M + '.part', { force: true }); } else { await fsp.truncate(J, j0).catch(() => {}); await fsp.truncate(M, m0).catch(() => {}); } throw e; }
+  j.end(); md.end(); await done;
+  if (!append) { await fsp.rename(J + '.part', J); await fsp.rename(M + '.part', M); }
+  return off;
+}
 async function archiveRun() {
   if (!ARCH_DIR || process.env.HUB_URL || archState.running) return archState;
   archState.running = true; const t0 = Date.now(), errors = [], summary = []; let copied = 0;
@@ -2956,15 +2988,8 @@ async function archiveRun() {
         const c = ctx[pr.id], old = c.man.sessions[s.id];
         if (old && old.size === s.size && old.mtime === s.mtime) continue; // unchanged since last copy
         try {
-          if (srv) {
-            const r = await remoteCall(srv, ADMIN, 'GET', `/api/sessions/${s.id}/raw`, null, 300000);
-            if (r.statusCode !== 200) { r.resume && r.resume(); throw new Error(r.statusCode === 404 ? 'agent needs the latest DevHub update' : 'HTTP ' + r.statusCode); }
-            await writeSessionCopy(c.dir, s, server, linesOf(r));
-          } else {
-            const f = await findSession(s.id); if (!f) continue;
-            await writeSessionCopy(c.dir, s, server, linesOf(fs.createReadStream(f.file)));
-          }
-          c.man.sessions[s.id] = { size: s.size, mtime: s.mtime, day: sessDay(s), title: (s.customTitle || s.title || s.aiTitle || s.firstPrompt || '').replace(/\s+/g, ' ').slice(0, 100), cwd: s.cwd, copied: Date.now() };
+          const off = await copySession(c.dir, s, server, srv, old);
+          c.man.sessions[s.id] = { size: s.size, mtime: s.mtime, off, day: sessDay(s), title: (s.customTitle || s.title || s.aiTitle || s.firstPrompt || '').replace(/\s+/g, ' ').slice(0, 100), cwd: s.cwd, copied: Date.now() };
           copied++; c.n++;
         } catch (e) { if (errors.length < 30) errors.push(`${server} ${s.id.slice(0, 8)}: ${e.message}`); }
       }
@@ -3695,8 +3720,9 @@ async function handle(req, res) {
   { const rm = req.method === 'GET' && !url.searchParams.get('server') && p.match(/^\/api\/sessions\/([0-9a-f-]{36})\/raw$/); if (rm) { // admin-only raw session file (the hub's session archive pulls this)
     if (!isAdmin(u)) return send(res, 403, { error: 'admin only' });
     const f = await findSession(rm[1]); if (!f) return send(res, 404, { error: 'session not found' });
-    res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', ...SEC_HEADERS });
-    return pipeFile(f.file, res);
+    const c = await rawChunk(f.file, +url.searchParams.get('from') || 0, +url.searchParams.get('max') || RAW_CHUNK);
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-More': c.more ? '1' : '0', ...SEC_HEADERS });
+    return res.end(c.buf);
   } }
   if (p === '/api/files/raw' && req.method === 'GET' && !(url.searchParams.get('server') && url.searchParams.get('server') !== SERVER_NAME)) {
     try {
