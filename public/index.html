@@ -250,6 +250,30 @@ pre{margin:0;padding:11px 13px;overflow:auto;font:12.5px/1.55 ui-monospace,SFMon
 .shots .im img{max-width:320px;max-height:240px;object-fit:contain;display:block}
 .shots .im.bad{display:none}
 @media(max-width:900px){.shots .im img{max-width:100%;max-height:200px}}
+/* download cards: documents Claude makes or mentions (PDF, Word, Excel, zip…) */
+.dcards{display:flex;flex-direction:column;gap:8px;margin:4px 0 8px;max-width:560px}
+.dcard{--fc:#c96442;position:relative;box-sizing:border-box;max-width:100%;display:flex;align-items:center;gap:12px;padding:12px 12px 12px 14px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(135deg,var(--card) 0%,var(--card2) 100%);box-shadow:0 1px 2px rgba(0,0,0,.04),0 4px 14px -6px rgba(0,0,0,.10);transition:border-color .15s,box-shadow .15s,transform .15s;overflow:hidden}
+.dcard::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--fc);opacity:.85}
+.dcard:hover{border-color:var(--line2);box-shadow:0 2px 4px rgba(0,0,0,.05),0 10px 24px -10px rgba(0,0,0,.18);transform:translateY(-1px)}
+.dcard .dfi{position:relative;width:42px;height:50px;flex:none;border-radius:7px 14px 7px 7px;background:color-mix(in srgb,var(--fc) 14%,var(--card));border:1px solid color-mix(in srgb,var(--fc) 30%,transparent);display:grid;place-items:end center;padding-bottom:7px;color:var(--fc)}
+.dcard .dfi::after{content:"";position:absolute;top:-1px;right:-1px;width:13px;height:13px;border-radius:0 13px 0 6px;background:color-mix(in srgb,var(--fc) 32%,var(--card))}
+.dcard .dfi b{font:800 9.5px/1 ui-monospace,Menlo,monospace;letter-spacing:.04em;text-transform:uppercase;background:var(--fc);color:#fff;padding:3px 5px;border-radius:4px}
+.dcard .dmeta{min-width:0;flex:1 1 0;display:flex;flex-direction:column;gap:3px}
+.dcard .dnm{font-weight:650;font-size:14px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dcard .dsub{font-size:12px;color:var(--dim);display:flex;gap:6px;align-items:center;min-width:0;white-space:nowrap}
+.dcard .dp{font:11.5px ui-monospace,Menlo,monospace;color:var(--dim);opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left;min-width:0}
+.dcard .dact{display:flex;gap:6px;flex:none}
+.dcard .db{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:10px;font-size:13px;font-weight:600;text-decoration:none!important;border:1px solid var(--line);background:var(--card);color:var(--ink);transition:background .15s,border-color .15s,color .15s}
+.dcard .db:hover{background:var(--hover);border-color:var(--line2)}
+.dcard .db.pri{background:var(--acc);border-color:var(--acc);color:#fff;box-shadow:0 2px 8px -2px rgba(var(--acc-rgb),.55)}
+.dcard .db.pri:hover{background:var(--acc-h);border-color:var(--acc-h)}
+.dcard .db.ico{width:34px;padding:0;justify-content:center}
+.dcard .db:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.dcard .db.ok{color:#2f8f5b;border-color:#2f8f5b}
+.dcard.loading .dsz{display:inline-block;width:46px;height:9px;border-radius:5px;background:linear-gradient(90deg,var(--line) 0%,var(--hover) 50%,var(--line) 100%);background-size:200% 100%;animation:dshim 1.2s linear infinite}
+@keyframes dshim{to{background-position:-200% 0}}
+.dcard.gone{opacity:.62;transform:none;box-shadow:none}.dcard.gone .dact .db:not(.ico){display:none}.dcard.gone .dsz{color:#c0392b}
+@media(max-width:600px){.dcards{max-width:100%}.dcard{flex-wrap:wrap;padding:12px}.dcard .dmeta{flex-basis:calc(100% - 56px)}.dcard .dact{width:100%}.dcard.gone .dact{display:none}.dcard .db{flex:1;justify-content:center;height:38px}.dcard .db.ico{flex:none;width:38px}}
 .uatt{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;justify-content:flex-end;align-self:flex-end;max-width:85%;margin-bottom:-8px}
 .uatt .im{display:block;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--card2);line-height:0}
 .uatt .im img{max-width:220px;max-height:160px;object-fit:cover;display:block}
@@ -2131,10 +2155,33 @@ function shotHtml(paths,box){const seen=new Set([...box.querySelectorAll('.shots
   const list=[...new Set(paths)].filter(p=>p&&!/\/\.devhub-uploads\/\d{8}-\d{6}-/.test(p)&&!seen.has(p)).slice(0,6);if(!list.length)return'';
   return `<div class="shots">${list.map(p=>{const url=withSrv('/api/files/raw?path='+encodeURIComponent(p)+'&inline=1');
     return `<a class="im" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(p)}"><img src="${esc(url)}" alt="${esc(shortName(p))}" loading="lazy"></a>`}).join('')}</div>`}
+// download cards: PDFs / documents Claude makes or mentions get a card with Open + Download (size/date filled in by /api/files/stat)
+const DOC_EXT='pdf|docx?|xlsx?|csv|pptx?|odt|ods|rtf|epub|zip|tar\\.gz|tgz|7z|rar|mp4|mov|webm|mp3|wav|m4a|apk|ipa|dmg|exe|msi';
+const DOC_PATH_RE=new RegExp(`(?:^|[\\s\`'"(\\[=:*])(\\/(?!\\/)[^\\s\`'"()<>\\[\\]*]+\\.(?:${DOC_EXT}))(?=$|[\\s\`'"),.:;\\]*])`,'gim');
+const DOC_COL={pdf:'#e5484d',doc:'#2f6fde',docx:'#2f6fde',rtf:'#2f6fde',odt:'#2f6fde',xls:'#1f9d55',xlsx:'#1f9d55',csv:'#1f9d55',ods:'#1f9d55',ppt:'#e0782f',pptx:'#e0782f',zip:'#8a63d2',gz:'#8a63d2',tgz:'#8a63d2','7z':'#8a63d2',rar:'#8a63d2',mp4:'#d6409f',mov:'#d6409f',webm:'#d6409f',mp3:'#0e9aa7',wav:'#0e9aa7',m4a:'#0e9aa7'};
+function docPaths(text){const out=[],t=String(text||''),add=(m,p,i)=>{out.push([t.indexOf(p,i),p]);return m};t.replace(DOC_PATH_RE,(m,p,i)=>add(m,p,i));t.replace(new RegExp('`(\\/[^`\\n]+\\.(?:'+DOC_EXT+'))`','gi'),(m,p,i)=>add(m,p,i));return out.sort((a,b)=>a[0]-b[0]).map(x=>x[1])}
+function docCards(paths,box){const seen=new Set([...box.querySelectorAll('.dcard')].map(c=>c.dataset.path));
+  const list=[...new Set(paths)].filter(p=>p&&!/\/\.devhub-uploads\/\d{8}-\d{6}-/.test(p)&&!seen.has(p)).slice(0,8);if(!list.length)return'';
+  setTimeout(statDocCards,0);
+  return `<div class="dcards">${list.map(p=>{const nm=p.split('/').pop(),ext=(nm.match(/\.(tar\.gz|[^.]+)$/i)||[,'file'])[1].toLowerCase(),dir=p.slice(0,p.length-nm.length-1)||'/';
+    const raw=inl=>withSrv('/api/files/raw?path='+encodeURIComponent(p)+(inl?'&inline=1':'')),canOpen=/^(pdf|mp4|mp3|wav)$/.test(ext);
+    return `<div class="dcard loading" data-path="${esc(p)}" style="--fc:${DOC_COL[ext.split('.').pop()]||'var(--acc)'}"><div class="dfi"><b>${esc(ext.replace('tar.gz','tgz').slice(0,4))}</b></div>
+      <div class="dmeta"><span class="dnm" title="${esc(nm)}">${esc(nm)}</span><span class="dsub"><span class="dsz"></span></span><span class="dp" title="${esc(p)}">\u200e${esc(dir)}\u200e</span></div>
+      <div class="dact">${canOpen?`<a class="db" href="${esc(raw(1))}" target="_blank" rel="noopener" title="Open in a new tab">${ic('ext','sm')}Open</a>`:''}<a class="db pri" href="${esc(raw(0))}" download="${esc(nm)}" title="Download">${ic('dl','sm')}Download</a><button class="db ico" data-dcopy title="Copy path">${ic('copy','sm')}</button></div></div>`}).join('')}</div>`}
+let docStatBusy=false;
+async function statDocCards(){if(docStatBusy)return;docStatBusy=true;
+  try{for(let n=0;n<5;n++){const cards=[...document.querySelectorAll('.dcard.loading:not([data-st])')].slice(0,30);if(!cards.length)break;cards.forEach(c=>c.dataset.st=1);
+    let r={};try{r=(await api('/api/files/stat',{method:'POST',body:JSON.stringify({paths:[...new Set(cards.map(c=>c.dataset.path))]})})).files||{}}catch{}
+    for(const c of cards){const f=r[c.dataset.path],sz=c.querySelector('.dsz');c.classList.remove('loading');
+      if(f&&f.exists){sz.textContent=fmtSize(f.size)+(f.mtime?' \u00b7 '+new Date(f.mtime).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'')}
+      else if(f){c.classList.add('gone');sz.textContent='Not found on server'}else sz.remove()}}}
+  finally{docStatBusy=false}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-dcopy]');if(!b)return;const p=b.closest('.dcard').dataset.path;
+  (navigator.clipboard?navigator.clipboard.writeText(p):Promise.reject()).then(()=>{b.classList.add('ok');b.innerHTML=ic('check','sm');setTimeout(()=>{b.classList.remove('ok');b.innerHTML=ic('copy','sm')},1500)}).catch(()=>prompt('Path',p))});
 document.addEventListener('error',e=>{const t=e.target;if(t&&t.tagName==='IMG'&&t.parentNode&&t.closest('.shots')){t.parentNode.classList.add('bad')}},true);
 function renderMsg(m,box){
   if(m.k==='user')box.insertAdjacentHTML('beforeend',userHtml(m.text));
-  else if(m.k==='assistant')box.insertAdjacentHTML('beforeend',`<div class="a">${md(m.text)}</div>${shotHtml(imgPaths(m.text),box)}<div class="aact"><button class="aab" data-acopy title="Copy">${ic('copy','sm')}</button>${'speechSynthesis' in window?`<button class="aab" data-aspeak title="Read aloud">${ic('play','sm')}</button>`:''}</div>`);
+  else if(m.k==='assistant')box.insertAdjacentHTML('beforeend',`<div class="a">${md(m.text)}</div>${shotHtml(imgPaths(m.text),box)}${docCards(docPaths(m.text),box)}<div class="aact"><button class="aab" data-acopy title="Copy">${ic('copy','sm')}</button>${'speechSynthesis' in window?`<button class="aab" data-aspeak title="Read aloud">${ic('play','sm')}</button>`:''}</div>`);
   else if(m.k==='tool'){box.insertAdjacentHTML('beforeend',toolHtml(m));const inp=parseJ(m.text)||{};if(m.name==='Read'&&isImg('',inp.file_path))box.insertAdjacentHTML('beforeend',shotHtml([inp.file_path],box))}
   else if(m.k==='result'){if(!attachResult(m,box)&&m.text)box.insertAdjacentHTML('beforeend',`<details class="tool ok"><summary><span class="tic">${ic('term','sm')}</span><span class="nm">Output</span><span class="ds">${esc(m.text.slice(0,120))}</span></summary><div class="bd"><pre>${esc(m.text)}</pre></div></details>`);{const card=m.tid&&[...box.querySelectorAll('.tool')].reverse().find(c=>c.dataset.tid===m.tid),isRead=card&&card.querySelector('.nm')&&card.querySelector('.nm').textContent==='Read';const sh=shotHtml([...(isRead?[]:(m.imgs||[])),...(m.err?[]:imgPaths(m.text))],box);if(sh)box.insertAdjacentHTML('beforeend',sh)}}
   else if(m.k==='event')box.insertAdjacentHTML('beforeend',`<div class="note">${esc(m.text)}</div>`);

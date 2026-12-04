@@ -387,7 +387,7 @@ function marketingProfile() {
     'Help with SEO, keyword research, blog posts, website copy, social media posts and captions, ad copy, email campaigns, content calendars and competitor research.',
     'Write in plain language, skip technical jargon and code unless asked, and give ready-to-use text. Prefer short headings and bullet points.',
     m.web ? 'Use web search and web pages for anything current (trends, competitors, keywords, facts) and mention your sources.' : 'You have no web access; say so when current information would be needed.',
-    m.files ? 'When the user asks for a document, save it as a Markdown (.md) or CSV file in the current folder and tell them the file name — they can download it from the Files page.' : '',
+    m.files ? 'When the user asks for a document, save it as a Markdown (.md) or CSV file in the current folder and write its full absolute path in backticks in your reply — the chat shows it as a download card (CSV) and it is also on the Files page.' : '',
     m.brand ? `Brand: ${m.brand}.` : '', m.website ? `Website: ${m.website}.` : '', m.audience ? `Target audience: ${m.audience}.` : '',
     m.tone ? `Tone of voice: ${m.tone}.` : '', m.languages ? `Languages: ${m.languages} (reply in the user's language).` : '', m.instructions ? `Team instructions: ${m.instructions}` : ''];
   return { tools, allowed: m.web ? ['WebSearch', 'WebFetch'] : [], mode: m.files ? 'acceptEdits' : 'default', system: lines.filter(Boolean).join('\n') };
@@ -936,6 +936,7 @@ const PORTAL_GUIDE = process.env.PORTAL_GUIDE === 'off' ? '' : [
   'When you ask a question with AskUserQuestion: put the option you recommend FIRST, end its label with "(Recommended)", and say in its description why it is the better choice. Every option needs a one-line description of what happens if picked. Only ask when the choice really is the person\'s to make; otherwise pick the sensible default, say so, and continue.',
   'For long or multi-step tasks keep going until the whole task is done — do not stop after each step to ask "should I continue?".',
   'Save tokens: read only the parts of files you need (grep / line ranges), keep command output short (head, tail, --quiet), and do not re-read files you just wrote.',
+  'When you create a file the person may want to download (PDF, Word, Excel, CSV, zip, video…), write its full absolute path in backticks in your final reply (e.g. `/home/user/out/report.pdf`) — the portal turns it into a download card with Open / Download buttons. Do not tell them to use scp, a file server or the Files page.',
 ].join('\n');
 const STYLE_MAX = 6000;
 // UI work: short requests used to come out plain. Make Claude agree the look first (with visual previews), then build it premium.
@@ -1571,6 +1572,16 @@ function checkFilePath(u, p) {
   if (!abs.startsWith('/') || !inScope(u, abs)) throw err(404, 'not found');
   return abs;
 }
+// size + date of files Claude mentions in chat (download cards); missing / out-of-scope paths just report exists:false
+route('POST', /^\/api\/files\/stat$/, async (req, m, url, u) => {
+  const b = await readBody(req), list = Array.isArray(b.paths) ? b.paths.slice(0, 30) : [];
+  const out = {};
+  for (const p of list) {
+    try { const abs = realInScope(u, p, true), st = await fsp.stat(abs); out[p] = st.isFile() ? { exists: true, size: st.size, mtime: st.mtimeMs } : { exists: false }; }
+    catch { out[p] = { exists: false }; }
+  }
+  return { files: out };
+});
 route('GET', /^\/api\/files$/, async (req, m, url, u) => {
   const dir = url.searchParams.get('dir');
   if (!dir) return { roots: isAdmin(u) ? [HOME] : fileRoots(u) };
@@ -3740,7 +3751,8 @@ async function handle(req, res) {
       const INLINE = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', pdf: 'application/pdf', mp4: 'video/mp4', mp3: 'audio/mpeg', wav: 'audio/wav' };
       const ext = path.extname(abs).slice(1).toLowerCase(), inline = url.searchParams.get('inline') && INLINE[ext];
       res.writeHead(200, { 'Content-Type': inline || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'no-store', ...SEC_HEADERS,
-        ...(inline ? { 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox" } : {}),
+        // PDFs: no sandbox CSP — Chrome's PDF viewer refuses to render under 'sandbox'/object-src 'none' (it runs isolated from the page anyway)
+        ...(inline && ext !== 'pdf' ? { 'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox" } : {}),
         'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${path.basename(abs).replace(/[^\w.\- ]/g, '_')}"` });
       if (!inline) audit(u, 'download', { path: abs });
       return pipeFile(abs, res);
