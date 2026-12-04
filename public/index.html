@@ -382,6 +382,23 @@ pre{margin:0;padding:11px 13px;overflow:auto;font:12.5px/1.55 ui-monospace,SFMon
 @media(max-width:900px){.comp .coachb{order:1;width:44px;height:44px;border-radius:50%}.coach{margin:0 2px 8px}}
 .mic.busy{pointer-events:none;opacity:.7;animation:none}.mic.busy svg{animation:spin 1s linear infinite}
 .sideclose{display:none}
+.npgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.npcard{display:flex;align-items:center;gap:8px;flex-wrap:wrap;text-align:left;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);cursor:pointer;color:var(--ink);font-size:14px;transition:border-color .15s,box-shadow .15s,background .15s}
+.npcard:hover{border-color:var(--line2)}.npcard.on{border-color:var(--acc);background:var(--acc-bg);box-shadow:0 0 0 1px var(--acc) inset}
+.npcard .npt{flex:1;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis}.npcard .npt small{font-weight:500;color:var(--mute);font-size:11px;margin-left:4px}
+.npcard.npmode small{flex:1 1 100%;color:var(--mute);font-size:12px;line-height:1.35}
+.npwarn{margin:-10px 0 16px;padding:9px 12px;border-radius:10px;background:#fef3c7;color:#92400e;font-size:13px;border:1px solid #fde68a}
+.npdot{width:8px;height:8px;border-radius:50%;background:#16a34a;flex:0 0 auto}.npdot.down{background:#dc2626}
+.nplist{display:flex;flex-direction:column;gap:6px;max-height:min(42dvh,340px);overflow:auto}
+.nprow{display:flex;align-items:center;gap:10px;text-align:left;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);cursor:pointer;color:var(--ink)}
+.nprow:hover{border-color:var(--line2)}.nprow.on{border-color:var(--acc);background:var(--acc-bg)}.nprow.on>svg:last-child{color:var(--acc)}
+.nprow .npm{flex:1;min-width:0;display:flex;flex-direction:column}.nprow .npm b{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nprow .npm small{font:11.5px ui-monospace,Menlo,monospace;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.npcard:focus-visible,.nprow:focus-visible,.npchg:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.npchg{display:inline-flex;align-items:center;gap:6px;max-width:100%;margin:2px auto 0;padding:7px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--mute);font-size:13px;cursor:pointer;box-shadow:0 2px 8px rgba(60,50,30,.06)}
+.npchg span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;color:var(--ink)}.npchg b{color:var(--acc);margin-left:4px;font-weight:600}.npchg:hover{border-color:var(--acc)}
+@media(max-width:900px){.npgrid{grid-template-columns:1fr 1fr}.npcard,.nprow{min-height:48px}}
+
 .mtog{display:inline-flex;flex:0 0 auto;background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:2px;gap:2px}.mtog[hidden]{display:none!important}.mtog button{border:0;background:transparent;border-radius:999px;padding:3px 10px;font-size:12px;color:var(--mute);cursor:pointer;white-space:nowrap;transition:background .15s,color .15s}.mtog button:hover{color:var(--ink,#111)}.mtog button.on{background:var(--card);color:var(--ink,#111);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}.mtog button[data-m=auto].on{color:#0a7a3d}.mtog button[data-m=default].on{color:#b45309}.mtog .mmore.on{color:var(--acc)}.cbar.hasmtog #mode{display:none}.mtog button:focus-visible{outline:2px solid var(--acc,#2563eb);outline-offset:1px}
 @media(max-width:900px){.cbar .mtog button{padding:0 9px;height:32px;font-size:12.5px}}
 .optsb{display:none;align-items:center;gap:6px;cursor:pointer;max-width:none!important}.srvsel2{display:none}
@@ -1125,7 +1142,7 @@ function closePalette(){$('#palette').classList.remove('on');if(!$('#drawer').cl
 function drawPalette(){const q=$('#pin').value.toLowerCase().trim();
   const pages=NAV.filter(n=>n.k&&(!n.show||n.show())).filter(n=>!q||n.l.toLowerCase().includes(q)).map(n=>({t:n.l,i:n.i,run:()=>go(n.k),g:'Pages'}));
   const ss=sessionsCache.filter(s=>!q||(s.title+' '+s.cwd).toLowerCase().includes(q)).slice(0,12).map(s=>({t:s.title,sub:(s.cwd||'').replace(/^\/home\/[^/]+/,'~'),i:'chat',run:()=>go('code',s.id),g:'Sessions'}));
-  const acts=(can('new')&&(!q||'new session'.includes(q)))?[{t:'New session',i:'plus',run:()=>go('code','new'),g:'Actions'}]:[];
+  const acts=(can('new')&&(!q||'new session'.includes(q)))?[{t:'New session',i:'plus',run:openNewPicker,g:'Actions'}]:[];
   pItems=[...acts,...ss,...pages];pIdx=0;let last='';
   $('#plist').innerHTML=pItems.map((x,i)=>(x.g!==last?`<div class="grp">${(last=x.g)}</div>`:'')+`<div class="pi ${i===0?'on':''}" data-i="${i}">${ic(x.i,'sm')}<span class="t">${esc(x.t)}</span>${x.sub?`<span class="small dim">${esc(x.sub)}</span>`:''}</div>`).join('')||'<div class="empty">Nothing found</div>';
   $('#plist').querySelectorAll('.pi').forEach(el=>el.onclick=()=>{closePalette();pItems[+el.dataset.i].run()})}
@@ -1205,7 +1222,7 @@ V.sessions=async()=>{
    ${can('new')?`<button class="btn pri" id="newb">${ic('plus','sm')}New session</button>`:''}</div>
    <div class="card tablecard" id="tbl"></div></div>`;
   let lf='';$('#lf').querySelectorAll('button').forEach(b=>b.onclick=()=>{lf=b.dataset.v;$('#lf').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));draw()});
-  if($('#newb'))$('#newb').onclick=()=>go('code','new');
+  if($('#newb'))$('#newb').onclick=openNewPicker;
   const draw=()=>{const q=$('#q').value.toLowerCase(),pf=$('#pf').value,sf=$('#sf').value;
    let r=list.filter(s=>(!pf||(s.cwd||s.projectLabel)===pf)&&(!lf||s.live)&&(!q||(s.title+' '+s.firstPrompt+' '+s.cwd+' '+s.id).toLowerCase().includes(q)));
    r.sort(sf==='size'?(a,b)=>b.size-a.size:sf==='tokens'?(a,b)=>b.tokens.out-a.tokens.out:(a,b)=>b.mtime-a.mtime);
@@ -2382,10 +2399,10 @@ V.code=async arg=>{
     $('#mtog').querySelector('.mmore').onclick=openComposerOptions;$('#mtog').querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{$('#mode').value=b.dataset.m;pref('mode',b.dataset.m);updOptsLabel();toast(b.dataset.m==='auto'?'Auto mode — Claude works on its own':'Ask mode — Claude asks before each change')});
     if(isMkt()){$('#mode').style.display='none';$('#effort').style.display='none';$('#cwd').style.display='none';if($('#model').options.length<2)$('#model').style.display='none';
       if($('#cnew'))$('#cnew').lastChild.textContent='New chat';}
-    if($('#cnew'))$('#cnew').onclick=()=>go('code','new');$('#cq').oninput=drawCList;$('#cproj').onchange=e=>{localStorage.setItem('devhub-proj-'+SRV,e.target.value);drawCList()};$('#cback').onclick=()=>{setChatMode('list');history.replaceState(null,'','#code')};
+    if($('#cnew'))$('#cnew').onclick=openNewPicker;$('#cq').oninput=drawCList;$('#cproj').onchange=e=>{localStorage.setItem('devhub-proj-'+SRV,e.target.value);drawCList()};$('#cback').onclick=()=>{setChatMode('list');history.replaceState(null,'','#code')};
     $('#optsb').onclick=openComposerOptions;updOptsLabel();for(const k of ['model','mode','effort'])$('#'+k).addEventListener('change',updOptsLabel);
     const ta=$('#ta');if(PHONE())ta.rows=1;ta.addEventListener('input',autosize);ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();codeSend()}});
-    $('#send').onclick=codeSend;$('#stopb').onclick=stopRun;setupVoice();setupAttach();$('#coachb').onclick=()=>{const t=$('#ta').value.trim();if(!t)return toast('Write your prompt first, then press ✨');coachCheck(t,false)};$('#cmore').onclick=openMore;if($('#cfab'))$('#cfab').onclick=()=>go('code','new');
+    $('#send').onclick=codeSend;$('#stopb').onclick=stopRun;setupVoice();setupAttach();$('#coachb').onclick=()=>{const t=$('#ta').value.trim();if(!t)return toast('Write your prompt first, then press ✨');coachCheck(t,false)};$('#cmore').onclick=openMore;if($('#cfab'))$('#cfab').onclick=openNewPicker;
     await refreshCList();
     const iv=setInterval(()=>{if(!document.hidden)refreshCList()},10000);
     codeCleanup=()=>{clearInterval(iv);document.body.classList.remove('in-chat');if(rec){const r0=rec;r0.finish();try{r0.abort()}catch{}}stopWave();stopStream();C=null;codeCleanup=null};
@@ -2528,16 +2545,61 @@ function openMore(){const acts=[...document.querySelectorAll('#cact button')];
     ${acts.map((b,i)=>`<button class="mrow" data-i="${i}">${b.innerHTML}<span>${esc(b.title||'Action')}</span></button>`).join('')}</div>`,d=>{
     d.querySelector('[data-opt]').onclick=()=>{closeDrawer();setTimeout(openComposerOptions,250)};
     d.querySelectorAll('[data-i]').forEach(x=>x.onclick=()=>{closeDrawer();setTimeout(()=>acts[+x.dataset.i].click(),200)})})}
+let NEW_CWD=null;
+// ---- "New session" popup: pick server → folder → mode → Start (bottom sheet on phones) ----
+async function openNewPicker(){
+  if(!ME||!can('new'))return;if(isMkt())return go('code','new');
+  let srv=SRV,cwd='',mode=pref('mode')||'';
+  const modes=['auto','default'].filter(m=>(ME.modes||[]).includes(m));if(!modes.includes(mode))mode=modes[0]||'';
+  try{await loadProjects()}catch{}
+  if(isAdm()&&ME.servers.length>1&&Date.now()-devAt>60000){devAt=Date.now();try{const L=await api('/api/servers');devState=Object.fromEntries(L.map(x=>[x.name,!!x.ok]))}catch{}}
+  const short=f=>String(f||'').replace(/^\/home\/[^/]+/,'~');
+  const folders=n=>{const out=[],seen=new Set(),add=(f,label,kind)=>{f=String(f||'').trim();if(!f||seen.has(f))return;seen.add(f);out.push({f,label,kind})};
+    for(const P of projOn(n))add(P.folder,P.name,'proj');
+    add(pref('cwd-'+n),'','recent');
+    for(const f of (ME.folders&&ME.folders[n])||[])add(f,'','allowed');
+    if(n===SRV&&C&&C.sess)for(const x of C.sess.slice(0,40))if(x.cwd&&out.length<14)add(x.cwd,'','recent');
+    if(isAdm()&&!out.length&&n===ME.server)add('/home/tech','','recent');
+    return out};
+  const pickDefault=n=>{const F=folders(n),pf=n===SRV?curProj():null,P=pf&&pf!=='-'?projOn(n).find(x=>x.id===pf):null;return P?P.folder:(pref('cwd-'+n)||(F[0]&&F[0].f)||'')};
+  cwd=pickDefault(srv);
+  const MODE_D={auto:['⚡','Auto','Claude works on its own (with safety checks)'],default:['✋','Ask','Claude asks you before every change']};
+  const draw=d=>{
+    const F=folders(srv),inList=F.some(x=>x.f===cwd);
+    d.querySelector('#np-body').innerHTML=`
+      ${ME.servers.length>1?`<div class="fsec"><div class="fl">1 · Server</div><div class="npgrid">${ME.servers.map(n=>`<button type="button" class="npcard ${n===srv?'on':''}" data-s="${esc(n)}">${ic('server','sm')}<span class="npt">${esc(n)}${n===ME.server?' <small>hub</small>':''}</span>${devState&&n in devState?`<i class="npdot ${devState[n]?'up':'down'}" title="${devState[n]?'Online':'Offline'}"></i>`:''}</button>`).join('')}</div></div>`:''}
+      ${devState&&devState[srv]===false?`<div class="npwarn">⚠ ${esc(srv)} looks offline right now — the session may not start until it reconnects.</div>`:''}<div class="fsec"><div class="fl">${ME.servers.length>1?'2 · ':''}Folder on ${esc(srv)}</div>
+        ${F.length?`<div class="nplist">${F.map(x=>`<button type="button" class="nprow ${x.f===cwd?'on':''}" data-f="${esc(x.f)}">${ic(x.kind==='proj'?'layers':'folder','sm')}<span class="npm"><b>${esc(x.label||x.f.split('/').filter(Boolean).pop()||x.f)}</b><small>${esc(short(x.f))}</small></span>${x.f===cwd?ic('check','sm'):''}</button>`).join('')}</div>`:`<div class="small dim" style="margin-bottom:8px">No folders yet on this server — type one below.</div>`}
+        <input class="sheetsel" id="np-cwd" placeholder="${isAdm()?'Or type a folder path, e.g. /home/tech/myapp':'Or type a folder path'}" value="${inList?'':esc(cwd)}" autocomplete="off" autocapitalize="off" spellcheck="false" style="margin-top:8px;font-family:ui-monospace,Menlo,monospace">
+      </div>
+      ${modes.length>1?`<div class="fsec"><div class="fl">${ME.servers.length>1?'3 · ':''}Mode</div><div class="npgrid">${modes.map(m=>`<button type="button" class="npcard npmode ${m===mode?'on':''}" data-m="${m}"><span class="npt">${MODE_D[m][0]} ${MODE_D[m][1]}</span><small>${MODE_D[m][2]}</small></button>`).join('')}</div></div>`:''}`;
+    d.querySelector('#np-sum').textContent=cwd?`${srv} · ${short(cwd)}`:'Pick a folder';
+    d.querySelector('#np-go').disabled=!cwd;
+    d.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{if(srv===b.dataset.s)return;srv=b.dataset.s;cwd=pickDefault(srv);draw(d)});
+    d.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{cwd=b.dataset.f;draw(d)});
+    d.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;draw(d)});
+    const inp=d.querySelector('#np-cwd');inp.oninput=()=>{cwd=inp.value.trim();d.querySelector('#np-sum').textContent=cwd?`${srv} · ${short(cwd)}`:'Pick a folder';d.querySelector('#np-go').disabled=!cwd;d.querySelectorAll('.nprow.on').forEach(r=>r.classList.remove('on'))};
+    inp.onkeydown=e=>{if(e.key==='Enter'&&cwd)d.querySelector('#np-go').click()}};
+  openDrawer(`<div class="dh">${ic('plus')}<b style="flex:1">New session</b><button class="iconbtn" data-close>${ic('x')}</button></div>
+    <div class="db" id="np-body"></div>
+    <div class="df" style="align-items:center"><span class="small dim" id="np-sum" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><button class="btn pri" id="np-go">${ic('up','sm')}Start</button></div>`,d=>{
+    draw(d);
+    d.querySelector('#np-go').onclick=()=>{if(!cwd)return toast('Pick a folder first');
+      pref('cwd-'+srv,cwd);if(mode)pref('mode',mode);NEW_CWD=cwd;closeDrawer();
+      if(srv!==SRV){setSrv(srv);C=null}
+      if($('#mode')&&mode&&[...$('#mode').options].some(o=>o.value===mode)){$('#mode').value=mode;updOptsLabel()}
+      if(view==='code'&&C&&!C.id&&$('#cwd')){$('#cwd').value=cwd;NEW_CWD=null;$('#csu').textContent=`on ${SRV} · ${short(cwd)}`;$('#ta').focus()}else go('code','new')}})}
 function newSession(){stopStream();C.id=null;C.s=null;drawRing(null);drawCList();$('#cti').textContent=isMkt()?'New chat':'New session';$('#csu').textContent=isMkt()?'Marketing assistant':`on ${SRV}`;$('#cact').innerHTML='';$('#cbanner').innerHTML='';$('#cstatus').innerHTML='';
   if(isMkt()){$('#msgs').innerHTML=`<div class="welcome" style="max-width:720px"><div class="orb">${ic('sparkle')}</div><h2>Hi ${esc(ME.username)}, what shall we create today?</h2><div class="mute">Pick a template or just type your request.</div>
     <div class="sugg" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">${MKT_TEMPLATES.map(([t,p],i)=>`<button data-t="${i}"><b style="color:var(--ink);display:block;margin-bottom:2px">${esc(t)}</b><span class="small">${esc(p.slice(0,70))}…</span></button>`).join('')}</div></div>`;
     $('#msgs').querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{const p=MKT_TEMPLATES[+b.dataset.t][1];const ta=$('#ta');ta.value=p;autosize();ta.focus();const i=p.indexOf('[');if(i>=0)ta.setSelectionRange(i,p.indexOf(']',i)+1)});
     lockComposer();$('#ta').focus();return}
-  $('#cwd').style.display='';{const pf=curProj(),P=pf&&pf!=='-'?projOn(SRV).find(p=>p.id===pf):null;if(P)$('#cwd').value=P.folder}if(!$('#cwd').value)$('#cwd').value=pref('cwd-'+SRV)||(isAdm()?(SRV===ME.server?'/home/tech':''):(ME.folders[SRV]||[])[0]||'');
+  $('#cwd').style.display='';{const pf=curProj(),P=pf&&pf!=='-'?projOn(SRV).find(p=>p.id===pf):null;if(P)$('#cwd').value=P.folder}if(!$('#cwd').value)$('#cwd').value=pref('cwd-'+SRV)||(isAdm()?(SRV===ME.server?'/home/tech':''):(ME.folders[SRV]||[])[0]||'');if(NEW_CWD){$('#cwd').value=NEW_CWD;NEW_CWD=null}
+  if($('#cwd').value)$('#csu').textContent=`on ${SRV} · ${$('#cwd').value.replace(/^\/home\/[^/]+/,'~')}`;
   const S=['Find and fix the failing tests','Explain how this project is structured','Add input validation to the signup form','Review recent changes for bugs'];
-  $('#msgs').innerHTML=`<div class="welcome"><div class="orb">${ic('sparkle')}</div><h2>What are we building?</h2><div class="mute">Pick a folder, model and mode below.</div>
+  $('#msgs').innerHTML=`<div class="welcome"><div class="orb">${ic('sparkle')}</div><h2>What are we building?</h2><button type="button" class="npchg" id="npchg">${ic('server','sm')}<span>${esc(SRV)}</span>${ic('folder','sm')}<span>${esc(($('#cwd').value||'pick a folder').replace(/^\/home\/[^/]+/,'~'))}</span><b>Change</b></button>
     <div class="sugg">${S.map(s=>`<button>${esc(s)}</button>`).join('')}</div></div>`;
-  $('#msgs').querySelectorAll('.sugg button').forEach(b=>b.onclick=()=>{$('#ta').value=b.textContent;autosize();$('#ta').focus()});
+  $('#msgs').querySelectorAll('.sugg button').forEach(b=>b.onclick=()=>{$('#ta').value=b.textContent;autosize();$('#ta').focus()});if($('#npchg'))$('#npchg').onclick=openNewPicker;
   lockComposer();if(can('new'))$('#ta').focus()}
 async function openSession(id){stopStream();C.id=id;$('#cwd').style.display='none';drawCList();
   $('#msgs').innerHTML='<div class="note" style="margin-top:40px">Loading…</div>';
