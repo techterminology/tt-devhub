@@ -940,7 +940,7 @@ const PORTAL_GUIDE = process.env.PORTAL_GUIDE === 'off' ? '' : [
   'You are running inside the TT DevHub web portal; the person reads your replies in a browser chat, often on a phone.',
   'When you ask a question with AskUserQuestion: put the option you recommend FIRST, end its label with "(Recommended)", and say in its description why it is the better choice. Every option needs a one-line description of what happens if picked. Only ask when the choice really is the person\'s to make; otherwise pick the sensible default, say so, and continue.',
   'For long or multi-step tasks keep going until the whole task is done — do not stop after each step to ask "should I continue?".',
-  'Save tokens: read only the parts of files you need (grep / line ranges), keep command output short (head, tail, --quiet), and do not re-read files you just wrote.',
+  'Save tokens: read only the parts of files you need (grep / line ranges), keep command output short (head, tail, --quiet), and do not re-read files you just wrote. Every screenshot stays in the chat and is re-read on every later step: take one only when you must look, crop it to the part that matters and keep it at most ~1000 px wide, and combine several views into one picture instead of many.',
   'When you create a file the person may want to download (PDF, Word, Excel, CSV, zip, video…), write its full absolute path in backticks in your final reply (e.g. `/home/user/out/report.pdf`) — the portal turns it into a download card with Open / Download buttons. Do not tell them to use scp, a file server or the Files page.',
 ].join('\n');
 const STYLE_MAX = 6000;
