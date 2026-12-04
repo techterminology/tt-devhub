@@ -233,7 +233,7 @@ pre{margin:0;padding:11px 13px;overflow:auto;font:12.5px/1.55 ui-monospace,SFMon
 .aqopt{display:flex;gap:9px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:10px;cursor:pointer;font-size:13px}
 .aqopt:hover{border-color:rgba(var(--acc-rgb),.5)}.aqopt:has(> input:checked){border-color:rgba(var(--acc-rgb),.8);background:var(--acc-bg)}
 .aqopt > input{margin-top:3px;flex:none}.aqopt > span{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}.aqd{font-size:12px;color:var(--mute)}
-.aqopt .aqp{margin:4px 0 0;max-height:160px}.aqrec{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#e7f6ec;color:#1d7a3e;font-size:11px;font-weight:600;vertical-align:1px}.aqopt.rec{border-color:#9fd5b2}.aqopt .aqother{margin-top:5px;width:100%}
+.aqopt .aqp{margin:4px 0 0;max-height:160px}.aqf{display:block;width:100%;height:230px;margin-top:8px;border:1px solid var(--line);border-radius:10px;background:#fff;pointer-events:none}.aqrec{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#e7f6ec;color:#1d7a3e;font-size:11px;font-weight:600;vertical-align:1px}.aqopt.rec{border-color:#9fd5b2}.aqopt .aqother{margin-top:5px;width:100%}
 /* ---------- chat polish + attachments ---------- */
 .a{font-size:14.5px;line-height:1.68}.a p{margin:.45em 0}.a li{margin:.18em 0}.a h2{font-size:1.15em}.a h3{font-size:1.07em}.a h2,.a h3,.a h4,.a h5{font-weight:650;letter-spacing:-.01em}
 .a blockquote{margin:.5em 0;padding:2px 12px;border-left:3px solid var(--line2);color:var(--mute)}.a hr{border:0;border-top:1px solid var(--line);margin:1em 0}
@@ -1702,7 +1702,9 @@ V.accounts=async()=>{if(!isAdm())return go('code');
     $('#ca-auto-card').innerHTML=`<div class="card acx-auto"><div class="acx-at"><div><b>🔄 Auto-switch</b><span class="small dim">Move new work to the next account with room left</span></div><button class="tgl ${D.auto?'on':''}" id="ca-auto" aria-label="Auto-switch"></button></div>
       <div class="acx-at"><div><b>🎯 Switch at</b><span class="small dim">How full an account may get before moving on</span></div><select class="sel" id="ca-at">${[80,85,90,95,98,100].map(v=>`<option value="${v}" ${v===cut?'selected':''}>${v}%</option>`).join('')}</select></div>
       <div class="acx-at"><div><b>🔁 Auto-retry failed runs</b><span class="small dim">Check what went wrong and run it again; queued messages follow</span></div><select class="sel" id="ca-rmax" ${D.retry?'':'disabled'}>${[1,2,3,5].map(v=>`<option value="${v}" ${v===(D.retryMax||2)?'selected':''}>${v}× </option>`).join('')}</select><button class="tgl ${D.retry?'on':''}" id="ca-retry" aria-label="Auto-retry"></button></div>
-      <div class="acx-at"><div><b>🧹 Smart chats</b><span class="small dim">When a chat gets this big, older messages are summarised so Claude stops re-reading them (saves limit)</span></div><select class="sel" id="ca-cmp">${[[100000,'100k'],[120000,'120k (recommended)'],[160000,'160k'],[250000,'250k'],[400000,'400k'],[0,'Off']].map(([v,l])=>`<option value="${v}" ${v===(D.compact??120000)?'selected':''}>${l}</option>`).join('')}</select></div></div>`;
+      <div class="acx-at"><div><b>🧹 Smart chats</b><span class="small dim">When a chat gets this big, older messages are summarised so Claude stops re-reading them (saves limit)</span></div><select class="sel" id="ca-cmp">${[[100000,'100k'],[120000,'120k (recommended)'],[160000,'160k'],[250000,'250k'],[400000,'400k'],[0,'Off']].map(([v,l])=>`<option value="${v}" ${v===(D.compact??120000)?'selected':''}>${l}</option>`).join('')}</select></div>
+      <div class="acx-at"><div><b>🎨 Design questions before UI work</b><span class="small dim">For any screen or page, Claude first asks the look (glass, minimal, dark premium…) with live picture previews, then builds it premium</span></div><button class="tgl ${D.uiQA!==false?'on':''}" id="ca-uiqa" aria-label="Design questions"></button></div>
+      <div class="acx-at"><div><b>👑 Admin style</b><span class="small dim">${D.houseStyle?esc(D.houseStyle.slice(0,90))+(D.houseStyle.length>90?'…':''):'Your rules every developer\'s run must follow (colours, fonts, UI feel, code habits)'}</span></div><button class="btn" id="ca-style">${D.houseStyle?'Edit':'Set up'}</button></div></div>`;
     $('#ca-cards').innerHTML=L.length?L.sort((a,b)=>(b.servers.some(s=>s.inUse)-a.servers.some(s=>s.inUse))||(b.runs7d-a.runs7d)).map(a=>{const u=a.usage||{},f=u.fiveHour,w=u.sevenDay,isFull=a.limitedUntil>Date.now()||(f&&f.pct>=cut),use=a.servers.filter(s=>s.inUse);
       const chip=a.limitedUntil>Date.now()?`<span class="pill err">⏳ limited until ${fmtT(a.limitedUntil)}</span>`:isFull?'<span class="pill err">full</span>':f&&f.pct>=75?'<span class="pill busy">getting full</span>':'<span class="pill live">● room left</span>';
       return `<div class="card acx-card ${use.length?'use':''}"><div class="acx-h"><span class="acx-av">${esc((a.name||'?')[0].toUpperCase())}</span><div style="flex:1;min-width:0"><b>${esc(a.name)}</b><div class="small dim" style="overflow:hidden;text-overflow:ellipsis">${esc(a.email||'email not known yet')}</div></div>
@@ -1723,9 +1725,16 @@ V.accounts=async()=>{if(!isAdm())return go('code');
     const EV={'claude-auto-switch':['🔄','Switched to another account'],'claude-resume-scheduled':['⏳','Limit reached — task paused'],'claude-resumed':['▶️','Task continued after reset'],'run-retry-scheduled':['🔁','Run failed — retry planned'],'run-retry':['🔁','Run retried automatically'],'claude-cli-update':['🔧','Claude Code updated'],'claude-account':['🔑','Account changed']};
     $('#ca-ev').innerHTML=ev.length?ev.slice(0,30).map(e=>{const [i,t]=EV[e.action]||['•',e.action];return `<div class="acx-e"><span>${i}</span><div><b>${t}</b><div class="small dim">${esc(e.server)}${e.to?' · '+esc(e.to):''}${e.attempt?' · attempt '+e.attempt:''}${e.error?' · '+esc(e.error.slice(0,90)):''}</div></div><span class="small dim">${ago(Date.parse(e.ts))}</span></div>`}).join(''):'<div class="small dim" style="padding:8px">Nothing happened — no limits, switches or retries this week. 👍</div>';
     // wiring
-    const save=async b=>{try{const r=await post('/api/claude-accounts/auto',b);Object.assign(D,{auto:r.enabled,switchAt:r.switchAt,retry:r.retry,retryMax:r.retryMax,compact:r.compact});draw();toast('Saved — all servers updated')}catch(e){toast(e.message)}};
+    const save=async b=>{try{const r=await post('/api/claude-accounts/auto',b);Object.assign(D,{auto:r.enabled,switchAt:r.switchAt,retry:r.retry,retryMax:r.retryMax,compact:r.compact,houseStyle:r.houseStyle,uiQA:r.uiQA});draw();toast('Saved — all servers updated')}catch(e){toast(e.message)}};
     $('#ca-auto').onclick=()=>save({enabled:!D.auto});$('#ca-at').onchange=e=>save({switchAt:+e.target.value});
     $('#ca-retry').onclick=()=>save({retry:!D.retry});$('#ca-rmax').onchange=e=>save({retryMax:+e.target.value});$('#ca-cmp').onchange=e=>save({compact:+e.target.value});
+    $('#ca-uiqa').onclick=()=>save({uiQA:D.uiQA===false});
+    $('#ca-style').onclick=()=>openDrawer(`<div class="dh">${ic('edit')}<b style="flex:1">Admin style</b><button class="iconbtn" data-close>${ic('x')}</button></div>
+      <div class="db"><div class="small dim" style="margin-bottom:10px">Added to every Claude run on every server. Write how YOU want things built — developers' short requests will follow it. Claude still asks about anything this leaves open.</div>
+      <textarea class="inp" id="hs-t" rows="16" maxlength="6000" style="width:100%;font:13px/1.5 ui-monospace,monospace" placeholder="${esc(HS_EXAMPLE)}">${esc(D.houseStyle||'')}</textarea>
+      <div class="row" style="margin-top:10px;gap:8px;display:flex"><button class="btn pri" id="hs-save">Save for all servers</button><button class="btn" id="hs-ex">Use example</button></div></div>`,d=>{
+      d.querySelector('#hs-ex').onclick=()=>{d.querySelector('#hs-t').value=HS_EXAMPLE};
+      d.querySelector('#hs-save').onclick=async()=>{await save({houseStyle:d.querySelector('#hs-t').value});closeDrawer()}});
     $('#ca-srv').querySelectorAll('[data-upd]').forEach(a=>a.onclick=async e=>{e.preventDefault();a.textContent='updating…';
       try{const r=await post('/api/claude-accounts/update-cli',{server:a.dataset.upd});toast(r.ok?`${a.dataset.upd}: Claude Code ${r.before} → ${r.after}`:`${a.dataset.upd}: already up to date (${r.after||r.before})`);await load()}catch(er){toast(er.message);a.textContent='update'}});
     $('#ca-srv').querySelectorAll('[data-sw]').forEach(sel=>sel.onchange=async()=>{const server=sel.dataset.sw,id=sel.value;sel.disabled=true;
@@ -2498,13 +2507,23 @@ function permSummary(p){const i=parseJ(p.input)||{};
   if(i.command)return '$ '+i.command;if(i.file_path)return (p.tool==='Read'?'Read ':'Change ')+i.file_path+(i.old_string?'\n\n- '+String(i.old_string).slice(0,400)+'\n+ '+String(i.new_string||'').slice(0,400):'');
   if(i.url)return i.url;if(i.query)return i.query;return JSON.stringify(i,null,2)}
 // Claude's question (AskUserQuestion): pick one option (or several), or type your own answer — like Claude Code's own picker
+const HS_EXAMPLE=`Look & feel
+- Modern premium SaaS look: light theme, soft glass cards (white 70% + blur), 16px radius, soft shadows
+- Brand colours: primary #5B5BF7, accent #FF6A3D, text #14141F; plenty of white space
+- Font: Inter (headings 700, body 400); 8px spacing scale
+- Every screen: hover/focus states, skeleton loading, friendly empty + error states, mobile-first
+
+Code
+- Reuse existing components and tokens before adding new ones
+- No hard-coded secrets; validate all input on the server
+- Small commits with clear messages; test the change before saying done`;
 // Claude marks its pick with "(Recommended)" (portal runs are told to); show it as a badge and pre-select it
 const RECRE=/\s*[(\[]\s*recommended\s*[)\]]\s*/i;
 function askRec(q){const i=(q.options||[]).findIndex(o=>RECRE.test(o.label||'')||/^\s*recommended\b/i.test(o.description||''));return i}
 function renderAsk(p,jobId,box){const qs=p.questions||[];
   box.insertAdjacentHTML('beforeend',`<div class="perm ask" id="perm-${esc(p.rid)}"><div class="ph"><span class="tic" style="width:28px;height:28px;border-radius:8px;display:grid;place-items:center">${ic('chat','sm')}</span><b>Claude has ${qs.length>1?qs.length+' questions':'a question'} for you</b></div>
     ${qs.map((q,qi)=>`<div class="askq" data-qi="${qi}"><div class="aqh">${q.header?`<span class="aqc">${esc(q.header)}</span>`:''}<b>${esc(q.question)}</b>${q.multiSelect?'<span class="small"> (pick one or more)</span>':''}</div>
-      <div class="aqo">${q.options.map((o,oi)=>{const rec=oi===askRec(q);return`<label class="aqopt${rec?' rec':''}"><input type="${q.multiSelect?'checkbox':'radio'}" name="aq-${esc(p.rid)}-${qi}" value="${oi}"${rec?' checked':''}><span><b>${esc(String(o.label||'').replace(RECRE,'').trim())}${rec?'<span class="aqrec">★ Recommended</span>':''}</b>${o.description?`<span class="aqd">${esc(o.description)}</span>`:''}${o.preview?`<pre class="aqp">${esc(o.preview)}</pre>`:''}</span></label>`}).join('')}
+      <div class="aqo">${q.options.map((o,oi)=>{const rec=oi===askRec(q);return`<label class="aqopt${rec?' rec':''}"><input type="${q.multiSelect?'checkbox':'radio'}" name="aq-${esc(p.rid)}-${qi}" value="${oi}"${rec?' checked':''}><span><b>${esc(String(o.label||'').replace(RECRE,'').trim())}${rec?'<span class="aqrec">★ Recommended</span>':''}</b>${o.description?`<span class="aqd">${esc(o.description)}</span>`:''}${o.preview?(/^\s*</.test(o.preview)?`<iframe class="aqf" sandbox title="Preview" loading="lazy" srcdoc="${esc('<!doctype html><meta charset=utf-8><style>html,body{margin:0;font-family:system-ui,sans-serif}</style>'+o.preview)}"></iframe>`:`<pre class="aqp">${esc(o.preview)}</pre>`):''}</span></label>`}).join('')}
       <label class="aqopt"><input type="${q.multiSelect?'checkbox':'radio'}" name="aq-${esc(p.rid)}-${qi}" value="other"><span><b>Other</b><input class="inp aqother" placeholder="Type your own answer" maxlength="2000"></span></label></div></div>`).join('')}
     <div class="pa"><button class="btn pri" data-ask="answer">${ic('check','sm')}Submit answer${qs.length>1?'s':''}</button><button class="btn" data-ask="deny">Skip</button></div></div>`);
   const el=document.getElementById('perm-'+p.rid);

@@ -937,6 +937,20 @@ const PORTAL_GUIDE = process.env.PORTAL_GUIDE === 'off' ? '' : [
   'For long or multi-step tasks keep going until the whole task is done — do not stop after each step to ask "should I continue?".',
   'Save tokens: read only the parts of files you need (grep / line ranges), keep command output short (head, tail, --quiet), and do not re-read files you just wrote.',
 ].join('\n');
+const STYLE_MAX = 6000;
+// UI work: short requests used to come out plain. Make Claude agree the look first (with visual previews), then build it premium.
+const UI_GUIDE = [
+  'UI / design work (any page, screen, component, dashboard, email, poster or landing page): people type short requests — never ship a plain, basic-looking result.',
+  'Before building new UI, ask ONE AskUserQuestion round (1–3 questions, e.g. visual style, colour mood, layout/density) unless the request or the admin style already decides it. Give 2–4 options per question.',
+  'Every style option MUST have a `preview`: a small self-contained HTML snippet (inline CSS only, no <script>, no external images or fonts, under 1500 characters) that visibly shows that look on a sample card/section — e.g. frosted glass, bold minimal, dark premium, soft gradient. The portal renders it as a live picture.',
+  'Default finish is modern and premium: clear type hierarchy, consistent spacing, rounded corners, soft shadows/gradients, hover and focus states, mobile-first responsive layout, and empty / loading / error states.',
+].join('\n');
+function portalGuide() {
+  if (process.env.PORTAL_GUIDE === 'off') return '';
+  const c = claudePool(), style = String(c.style || '').trim();
+  return [PORTAL_GUIDE, c.uiQA !== false ? UI_GUIDE : '',
+    style ? 'ADMIN HOUSE STYLE — the admin is responsible for everything built here, so all work must follow this style. It overrides the defaults above; still ask about anything it leaves open:\n' + style : ''].filter(Boolean).join('\n\n');
+}
 function startJob({ prompt, cwd, resume, permissionMode, model, name, owner, effort, fork, profileOn, title, queue, approver, imgs, autoAllow }) {
   const profile = profileOn ? marketingProfile() : null;
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', profile ? profile.mode : permissionMode];
@@ -944,7 +958,7 @@ function startJob({ prompt, cwd, resume, permissionMode, model, name, owner, eff
     args.push('--tools', profile.tools.join(','), '--strict-mcp-config', '--append-system-prompt', profile.system);
     if (profile.allowed.length) args.push('--allowedTools', ...profile.allowed);
   }
-  else if (PORTAL_GUIDE) args.push('--append-system-prompt', PORTAL_GUIDE);
+  else { const g = portalGuide(); if (g) args.push('--append-system-prompt', g); }
   if (resume) args.push('--resume', resume);
   if (resume && fork) args.push('--fork-session');
   if (model) args.push('--model', model);
@@ -2827,7 +2841,7 @@ route('POST', /^\/api\/agent\/claude-limits$/, async (req, m, url, u) => { requi
 route('POST', /^\/api\/agent\/claude-pool$/, async (req, m, url, u) => {
   requireAdmin(u); const b = await readBody(req, 64e3);
   const accounts = (Array.isArray(b.accounts) ? b.accounts : []).filter(a => a && TOKEN_RE.test(String(a.token || ''))).map(a => ({ id: String(a.id).slice(0, 40), name: String(a.name || 'account').slice(0, 60), token: String(a.token), email: a.email ? String(a.email).slice(0, 120) : null, plan: a.plan ? String(a.plan).slice(0, 40) : null }));
-  poolCache = { enabled: !!b.enabled, accounts, retry: b.retry && typeof b.retry === 'object' ? { enabled: b.retry.enabled !== false, max: Math.min(5, Math.max(1, +b.retry.max || 2)) } : { enabled: true, max: 2 }, switchAt: +b.switchAt > 0.5 && +b.switchAt <= 1 ? +b.switchAt : 0.98, compact: b.compact === 0 ? 0 : (+b.compact >= 50000 && +b.compact <= 1000000 ? +b.compact : COMPACT_DEFAULT) }; fs.writeFileSync(POOL_FILE, JSON.stringify(poolCache), { mode: 0o600 });
+  poolCache = { enabled: !!b.enabled, accounts, retry: b.retry && typeof b.retry === 'object' ? { enabled: b.retry.enabled !== false, max: Math.min(5, Math.max(1, +b.retry.max || 2)) } : { enabled: true, max: 2 }, switchAt: +b.switchAt > 0.5 && +b.switchAt <= 1 ? +b.switchAt : 0.98, style: String(b.style || '').slice(0, STYLE_MAX), uiQA: b.uiQA !== false, compact: b.compact === 0 ? 0 : (+b.compact >= 50000 && +b.compact <= 1000000 ? +b.compact : COMPACT_DEFAULT) }; fs.writeFileSync(POOL_FILE, JSON.stringify(poolCache), { mode: 0o600 });
   return { ok: true, accounts: accounts.length, enabled: poolCache.enabled };
 });
 // hub: saved accounts (vault) + per-server choice
@@ -2842,7 +2856,7 @@ async function onServer(server, u, method, p, body) {
 const autoSwitch = () => settings.claudeAutoSwitch !== false;
 const compactSetting = () => settings.compactWindow === 0 ? 0 : (settings.compactWindow || COMPACT_DEFAULT);
 async function pushPool(server) { // every server gets the saved accounts, so it can switch by itself when its own account hits the limit
-  const body = JSON.stringify({ enabled: autoSwitch(), switchAt: (settings.claudeSwitchAt || 98) / 100, retry: { enabled: settings.autoRetry !== false, max: settings.autoRetryMax || 2 }, compact: compactSetting(), accounts: vault().map(a => ({ id: a.id, name: a.name, token: a.token, email: a.email || null, plan: a.plan || null })) });
+  const body = JSON.stringify({ enabled: autoSwitch(), switchAt: (settings.claudeSwitchAt || 98) / 100, retry: { enabled: settings.autoRetry !== false, max: settings.autoRetryMax || 2 }, compact: compactSetting(), style: settings.houseStyle || '', uiQA: settings.uiQA !== false, accounts: vault().map(a => ({ id: a.id, name: a.name, token: a.token, email: a.email || null, plan: a.plan || null })) });
   try { await onServer(server, ADMIN, 'POST', '/api/agent/claude-pool', body); return true; } catch (e) { return e.message; }
 }
 const pushPoolAll = () => Promise.all([SERVER_NAME, ...Object.keys(servers)].map(n => (n === SERVER_NAME || relayOnline(n)) ? pushPool(n) : null));
@@ -2873,15 +2887,17 @@ route('POST', /^\/api\/claude-accounts\/auto$/, async (req, m, url, u) => {
   if (b.retry !== undefined) { settings.autoRetry = !!b.retry; }
   if (b.retryMax !== undefined) { const v = Math.round(+b.retryMax); if (!(v >= 1 && v <= 5)) throw err(400, 'retries must be 1–5'); settings.autoRetryMax = v; }
   if (b.compact !== undefined) { const v = Math.round(+b.compact); if (!(v === 0 || (v >= 50000 && v <= 1000000))) throw err(400, 'summarise point must be off or 50k–1M'); settings.compactWindow = v; }
+  if (b.houseStyle !== undefined) { settings.houseStyle = String(b.houseStyle || '').trim().slice(0, STYLE_MAX); audit(u, 'house-style', { chars: settings.houseStyle.length }); }
+  if (b.uiQA !== undefined) settings.uiQA = !!b.uiQA;
   if (b.switchAt !== undefined) { const v = Math.round(+b.switchAt); if (!(v >= 60 && v <= 100)) throw err(400, 'switch point must be 60–100%'); settings.claudeSwitchAt = v; }
   await saveSettings(); audit(u, 'claude-auto-switch', { enabled: autoSwitch(), switchAt: settings.claudeSwitchAt || 98 });
-  await pushPoolAll(); return { enabled: autoSwitch(), switchAt: settings.claudeSwitchAt || 98, retry: settings.autoRetry !== false, retryMax: settings.autoRetryMax || 2, compact: compactSetting() };
+  await pushPoolAll(); return { enabled: autoSwitch(), switchAt: settings.claudeSwitchAt || 98, retry: settings.autoRetry !== false, retryMax: settings.autoRetryMax || 2, compact: compactSetting(), houseStyle: settings.houseStyle || '', uiQA: settings.uiQA !== false };
 });
 route('GET', /^\/api\/claude-accounts$/, async (req, m, url, u) => {
   requireAdmin(u);
   const names = [SERVER_NAME, ...Object.keys(servers)];
   const rows = await Promise.all(names.map(async n => { try { return { server: n, ...(await onServer(n, u, 'GET', '/api/agent/claude-account')) }; } catch (e) { return { server: n, error: e.message }; } }));
-  return { accounts: vault().map(vaultView), servers: rows, auto: autoSwitch(), switchAt: settings.claudeSwitchAt || 98, oauth: !!SCRIPT_BIN, retry: settings.autoRetry !== false, retryMax: settings.autoRetryMax || 2, compact: compactSetting() };
+  return { accounts: vault().map(vaultView), servers: rows, auto: autoSwitch(), switchAt: settings.claudeSwitchAt || 98, oauth: !!SCRIPT_BIN, retry: settings.autoRetry !== false, retryMax: settings.autoRetryMax || 2, compact: compactSetting(), houseStyle: settings.houseStyle || '', uiQA: settings.uiQA !== false };
 });
 route('POST', /^\/api\/claude-accounts$/, async (req, m, url, u) => {
   requireAdmin(u);
