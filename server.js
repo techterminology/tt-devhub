@@ -2886,11 +2886,17 @@ const SECRET_PATTERNS = [
   [/\bsk-[A-Za-z0-9_-]{32,}/g, 'sk-[REDACTED]'],
   [/\b(Bearer\s+)[A-Za-z0-9._~+\/-]{20,}=*/g, '$1[REDACTED]'],
   [/(\/\/[^\/\s:@"'\\]+:)[^@\s"'\/\\]{3,}@/g, '$1[REDACTED]@'],
-  [/\b([A-Z0-9_]*(?:PASSWORD|PASSWD|PASS|TOKEN|SECRET|API_?KEY|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*\s*[=:]\s*)(\\?["']?)[^\s"'\\]{4,}/g, '$1$2[REDACTED]'],
-  [/((?:\\?")(?:password|passwd|pass|token|secret|api_?key|apiKey|access_?token|refresh_?token|client_?secret)\\?"\s*:\s*\\?")[^"\\]{4,}/gi, '$1[REDACTED]'],
+  [/\b([A-Z0-9_]*(?:PASSWORD|PASSWD|TOKEN|SECRET|API_?KEY|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*\s*[=:]\s*)(\\"|"|')?[^\s"'\\]{4,}/g, '$1$2[REDACTED]'],
+  [/((?:\\?")(?:password|passwd|token|secret|api_?key|apiKey|access_?token|refresh_?token|client_?secret)\\?"\s*:\s*\\?")[^"\\]{4,}/gi, '$1[REDACTED]'],
   [/(--?(?:password|passwd|pwd|token|secret|api-?key)[= ]+)[^\s"\\]{4,}/gi, '$1[REDACTED]'],
 ];
-const maskSecrets = s => SECRET_PATTERNS.reduce((t, [re, to]) => t.replace(re, to), s);
+const maskText = s => SECRET_PATTERNS.reduce((t, [re, to]) => t.replace(re, to), s);
+const maskDeep = v => typeof v === 'string' ? maskText(v) : Array.isArray(v) ? v.map(maskDeep) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskDeep(x)])) : v;
+function maskSecrets(line) { // one jsonl line; fast text masking, but if that breaks the JSON, mask the parsed values instead
+  const t = maskText(line); if (t === line) return t;
+  try { JSON.parse(t); return t; } catch {}
+  try { return JSON.stringify(maskDeep(JSON.parse(line))); } catch { return t; }
+}
 const slugName = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'project';
 const archDirName = pr => `${String(pr.key || 'P').toUpperCase().replace(/[^A-Z0-9]/g, '')}-${slugName(pr.name)}`;
 const sessDay = s => { const t = s.first ? new Date(s.first) : new Date(s.mtime || Date.now()); return isNaN(t) ? '0000-00-00' : t.toISOString().slice(0, 10); };
@@ -2937,15 +2943,16 @@ async function copySession(dir, s, server, srv, old) {
   try {
     const local = srv ? null : await findSession(s.id); if (!srv && !local) throw new Error('session file gone');
     for (let guard = 0; guard < 400; guard++) {
-      let buf, more;
+      let buf, more, nextOff;
       if (srv) {
-        const r = await remoteCall(srv, ADMIN, 'GET', `/api/sessions/${s.id}/raw?from=${off}&max=${RAW_CHUNK}`, null, 180000);
+        const r = await remoteCall(srv, ADMIN, 'GET', `/api/sessions/${s.id}/raw?fmt=json&from=${off}&max=${RAW_CHUNK}`, null, 180000);
         let t = ''; for await (const c of r) t += c;
         if (r.statusCode !== 200) throw new Error(r.statusCode === 404 ? 'agent needs the latest DevHub update' : 'HTTP ' + r.statusCode);
-        buf = t; more = (r.headers || {})['x-more'] === '1';
-      } else { const c = await rawChunk(local.file, off, RAW_CHUNK); buf = c.buf.toString('utf8'); more = c.more; }
-      if (!buf) break;
-      off += Buffer.byteLength(buf);
+        if (!/json/.test((r.headers || {})['content-type'] || '')) throw new Error('agent needs the latest DevHub update');
+        const o = JSON.parse(t); buf = o.data || ''; more = !!o.more; nextOff = +o.next;
+      } else { const c = await rawChunk(local.file, off, RAW_CHUNK); buf = c.buf.toString('utf8'); more = c.more; nextOff = off + c.buf.length; }
+      if (!buf || !(nextOff > off)) break;
+      off = nextOff;
       for (const line of buf.split('\n')) { if (!line.trim()) continue; const clean = maskSecrets(line);
         if (!j.write(clean + '\n')) await new Promise(r => j.once('drain', r));
         let o; try { o = JSON.parse(clean); } catch { continue; } const t = mdOfLine(o); if (t) md.write(t); }
@@ -2979,6 +2986,7 @@ async function archiveRun() {
         if (byId[pr.id] && byId[pr.id] !== name) await fsp.rename(path.join(ARCH_DIR, byId[pr.id]), dir).catch(() => {});
         await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
         let man = { sessions: {} }; try { man = JSON.parse(await fsp.readFile(path.join(dir, '.manifest.json'), 'utf8')); } catch {}
+        if (man.v !== 2) man = { sessions: {} }; // v2: exact chunk offsets + safe masking — copies made before are redone once
         man.sessions ||= {};
         ctx[pr.id] = { pr, dir, name, man, n: 0 };
       }
@@ -2994,7 +3002,7 @@ async function archiveRun() {
         } catch (e) { if (errors.length < 30) errors.push(`${server} ${s.id.slice(0, 8)}: ${e.message}`); }
       }
       for (const c of Object.values(ctx)) {
-        c.man.projectId = c.pr.id; c.man.project = c.pr.name; c.man.key = c.pr.key; c.man.server = server; c.man.folder = c.pr.folder; c.man.updated = Date.now();
+        c.man.v = 2; c.man.projectId = c.pr.id; c.man.project = c.pr.name; c.man.key = c.pr.key; c.man.server = server; c.man.folder = c.pr.folder; c.man.updated = Date.now();
         await fsp.writeFile(path.join(c.dir, '.manifest.json'), JSON.stringify(c.man, null, 1), { mode: 0o600 });
         const rows = Object.entries(c.man.sessions).sort((a, b) => b[1].mtime - a[1].mtime)
           .map(([id, x]) => `| ${x.day} | [${(x.title || '(untitled)').replace(/[|\]\[]/g, ' ')}](${x.day}_${id}.md) | \`${id.slice(0, 8)}\` | ${new Date(x.mtime).toISOString().slice(0, 16).replace('T', ' ')} |`);
@@ -3721,6 +3729,7 @@ async function handle(req, res) {
     if (!isAdmin(u)) return send(res, 403, { error: 'admin only' });
     const f = await findSession(rm[1]); if (!f) return send(res, 404, { error: 'session not found' });
     const c = await rawChunk(f.file, +url.searchParams.get('from') || 0, +url.searchParams.get('max') || RAW_CHUNK);
+    if (url.searchParams.get('fmt') === 'json') return send(res, 200, { next: (+url.searchParams.get('from') || 0) + c.buf.length, more: c.more, data: c.buf.toString('utf8') });
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-More': c.more ? '1' : '0', ...SEC_HEADERS });
     return res.end(c.buf);
   } }
