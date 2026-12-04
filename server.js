@@ -2949,7 +2949,7 @@ async function copySession(dir, s, server, srv, old) {
       for (const line of buf.split('\n')) { if (!line.trim()) continue; const clean = maskSecrets(line);
         if (!j.write(clean + '\n')) await new Promise(r => j.once('drain', r));
         let o; try { o = JSON.parse(clean); } catch { continue; } const t = mdOfLine(o); if (t) md.write(t); }
-      if (!more) break;
+      if (!more && off >= (s.size || 0)) break; // the relay drops custom headers, so also go on until the listed size is reached
     }
   } catch (e) { j.end(); md.end(); await done.catch(() => {}); if (!append) { fsp.rm(J + '.part', { force: true }); fsp.rm(M + '.part', { force: true }); } else { await fsp.truncate(J, j0).catch(() => {}); await fsp.truncate(M, m0).catch(() => {}); } throw e; }
   j.end(); md.end(); await done;
@@ -2986,7 +2986,7 @@ async function archiveRun() {
         if (!s || !UUID_RE.test(s.id || '') || !s.cwd) continue;
         const pr = projectOfSession(list, s.cwd); if (!pr) continue;
         const c = ctx[pr.id], old = c.man.sessions[s.id];
-        if (old && old.size === s.size && old.mtime === s.mtime) continue; // unchanged since last copy
+        if (old && old.size === s.size && old.mtime === s.mtime && !(old.off < s.size)) continue; // unchanged and fully copied
         try {
           const off = await copySession(c.dir, s, server, srv, old);
           c.man.sessions[s.id] = { size: s.size, mtime: s.mtime, off, day: sessDay(s), title: (s.customTitle || s.title || s.aiTitle || s.firstPrompt || '').replace(/\s+/g, ' ').slice(0, 100), cwd: s.cwd, copied: Date.now() };
