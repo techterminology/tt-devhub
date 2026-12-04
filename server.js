@@ -440,6 +440,11 @@ async function processList() {
 
 // tool results that carry image blocks (e.g. a browser screenshot tool) are saved next to chat uploads so the chat can preview them
 // Read tool ids: their image already lives on disk at file_path, so the chat previews that file instead of saving a copy
+function noteTodo(job, inp) {
+  const t = Array.isArray(inp && inp.todos) ? inp.todos : null; if (!t || !t.length) return;
+  const cur = t.find(x => x.status === 'in_progress');
+  job.todo = { done: t.filter(x => x.status === 'completed').length, total: t.length, now: cur ? clip(String(cur.activeForm || cur.content || ''), 120) : '' };
+}
 const READ_TIDS = new Set(); const noteTool = b => { if (b.name === 'Read') { if (READ_TIDS.size > 5000) READ_TIDS.clear(); READ_TIDS.add(b.id); } };
 function saveResultImages(cwd, tid, content) {
   if (!cwd || !Array.isArray(content) || READ_TIDS.has(tid)) return undefined;
@@ -599,7 +604,7 @@ function handleLine(job, l) {
   }
   if (j.type === 'assistant' && j.message) for (const b of j.message.content || []) {
     if (b.type === 'text' && b.text.trim()) { job.lastText = b.text; push({ k: 'assistant', text: b.text }); }
-    else if (b.type === 'tool_use') noteTool(b), push({ k: 'tool', tid: b.id, name: b.name, text: clip(JSON.stringify(b.input), 12000) });
+    else if (b.type === 'tool_use') noteTool(b), b.name === 'TodoWrite' && noteTodo(job, b.input), push({ k: 'tool', tid: b.id, name: b.name, text: clip(JSON.stringify(b.input), 12000) });
   } else if (j.type === 'user' && j.message && Array.isArray(j.message.content)) for (const b of j.message.content) {
     if (b.type === 'tool_result') push({ k: 'result', tid: b.tool_use_id, err: !!b.is_error, text: clip(typeof b.content === 'string' ? b.content : textOf(b.content), 4000), imgs: saveResultImages(job.cwd, b.tool_use_id, b.content) });
   } else if (j.type === 'result') { if (j.is_error && (j.result || j.subtype)) job.errText = String(j.result || j.subtype).slice(-400);
@@ -1013,7 +1018,7 @@ function startJob({ prompt, cwd, resume, permissionMode, model, name, owner, eff
 })();
 const jobView = j => ({ id: j.id, pid: j.pid, cwd: j.cwd, owner: j.owner, resume: j.resume, sessionId: j.sessionId, prompt: j.prompt, permissionMode: j.permissionMode,
   model: j.model, effort: j.effort, fork: j.fork, queue: queueView(j), next: j.next || null, pending: j.pending ? permView(j.pending, j) : null, approver: j.approver || 'self', eventCount: (j.evBase || 0) + (j.events ? j.events.length : 0),
-  startedAt: j.startedAt, endedAt: j.endedAt, exitCode: j.exitCode, running: j.endedAt == null, lastText: j.endedAt != null ? String(j.lastText || '').slice(-3000) : undefined, waitingUntil: j.waitingUntil || null });
+  startedAt: j.startedAt, endedAt: j.endedAt, exitCode: j.exitCode, running: j.endedAt == null, todo: j.todo || null, title: j.title || null, lastText: j.endedAt != null ? String(j.lastText || '').slice(-3000) : undefined, waitingUntil: j.waitingUntil || null });
 function scopedJob(u, id) {
   const j = jobs.get(+id);
   if (!j || (!isAdmin(u) && j.owner !== u.username)) throw err(404, 'job not found');
@@ -1147,6 +1152,68 @@ route('GET', /^\/api\/jobs$/, async (req, m, url, u) => {
   // the default list is polled every few seconds by every open tab: running runs + the newest 60, with short text — it used to be ~700 KB
   const keep = list.filter((j, i) => j.endedAt == null || j.next || j.waitingUntil || i < 60);
   return keep.map(j => { const v = jobView(j); v.prompt = String(v.prompt || '').slice(0, 300); if (v.lastText) v.lastText = v.lastText.slice(-400); return v; });
+});
+// ================= Running now: what is working on this server, since when, and a rough finish estimate =================
+const sortedNums = a => [...a].sort((x, y) => x - y);
+const pctlOf = (a, q) => { if (!a.length) return null; const s = sortedNums(a); return s[Math.min(s.length - 1, Math.floor(s.length * q))]; };
+const RUN_STATS_DAYS = 14;
+function runRow(j, titles) {
+  const sid = j.sessionId || j.resume || null;
+  return { kind: 'portal', id: j.id, sessionId: sid, title: j.title || (sid && titles.get(sid)) || clip(String(j.prompt || '').replace(/\s+/g, ' '), 90) || 'Portal run',
+    owner: String(j.owner || '').replace(/^hub:/, ''), cwd: j.cwd, startedAt: j.startedAt, running: j.endedAt == null, waitingUntil: j.waitingUntil || null,
+    pending: !!j.pending, queued: Array.isArray(j.queue) ? j.queue.length : 0, todo: j.todo || null };
+}
+const goodDur = j => j.endedAt && j.startedAt && !j.exitCode && j.endedAt > j.startedAt && j.endedAt - j.startedAt < 6 * 3600e3;
+async function runningHere() {
+  const now = Date.now(), since = now - RUN_STATS_DAYS * 864e5;
+  const [idx, live] = await Promise.all([getIndex().catch(() => []), liveSessions().catch(() => ({}))]);
+  const titles = new Map(idx.map(x => [x.id, x.title]));
+  const all = [...jobs.values()];
+  const runs = all.filter(j => j.endedAt == null || (j.waitingUntil && j.waitingUntil > now)).map(j => runRow(jobView(j), titles));
+  // Claude Code windows opened outside the portal (terminal / VS Code) — we only know busy or idle
+  for (const [id, l] of Object.entries(live)) runs.push({ kind: 'terminal', sessionId: id, title: titles.get(id) || l.name || 'Terminal session', owner: null, cwd: l.cwd,
+    startedAt: l.startedAt || null, status: String(l.status || 'busy'), since: l.updatedAt || l.startedAt || null });
+  return { server: SERVER_NAME, runs, durs: all.filter(j => j.startedAt >= since && goodDur(j)).map(j => j.endedAt - j.startedAt).slice(-400) };
+}
+route('GET', /^\/api\/running-now$/, async (req, m, url, u) => { requireAdmin(u); return runningHere(); });
+route('GET', /^\/api\/fleet-running$/, async (req, m, url, u) => {
+  requireAdmin(u);
+  const now = Date.now(), since = now - RUN_STATS_DAYS * 864e5;
+  const res = await Promise.all([[SERVER_NAME, null], ...Object.entries(servers)].map(async ([name, srv]) => {
+    if (!srv) return { ...(await runningHere()), ok: true };
+    try { return { ...(await remoteJson(srv, ADMIN, '/api/running-now', 10000)), server: name, ok: true }; } catch {}
+    try { // agents not yet updated: build the same picture from their run list
+      const list = await remoteJson(srv, ADMIN, '/api/jobs?full=1&since=' + since, 15000); const L = Array.isArray(list) ? list : [];
+      return { server: name, ok: true, old: true, runs: L.filter(j => j.running || (j.waitingUntil && j.waitingUntil > now)).map(j => runRow(j, new Map())), durs: L.filter(goodDur).map(j => j.endedAt - j.startedAt) };
+    } catch (e) { return { server: name, ok: false, error: String(e.message || e).slice(0, 160), runs: [], durs: [] }; }
+  }));
+  const fleetD = res.flatMap(r => r.durs || []);
+  for (const r of res) {
+    const d = (r.durs || []).length >= 8 ? r.durs : fleetD;
+    const med = pctlOf(d, .5) || 10 * 60e3, p80 = Math.max(pctlOf(d, .8) || 0, med * 1.5);
+    for (const x of r.runs) {
+      const from = x.kind === 'terminal' ? (x.since || x.startedAt) : x.startedAt;
+      x.elapsed = from ? Math.max(0, now - from) : null; x.eta = null;
+      if (x.kind === 'terminal') { x.state = /idle/i.test(x.status) ? 'idle' : /wait|perm|input/i.test(x.status) ? 'approval' : 'working'; }
+      else if (!x.running && x.waitingUntil) x.state = 'waiting';
+      else x.state = x.pending ? 'approval' : 'working';
+      if (x.state === 'idle' || x.state === 'approval') continue;
+      if (x.state === 'waiting') { x.eta = x.waitingUntil - now + med * (1 + (x.queued || 0)); x.basis = 'limit'; continue; }
+      const el = x.elapsed || 0; let rem;
+      if (x.todo && x.todo.total > 1 && x.todo.done > 0 && x.todo.done < x.todo.total) { rem = el / x.todo.done * (x.todo.total - x.todo.done); x.basis = 'steps'; }
+      else if (el < med) { rem = med - el; x.basis = 'typical'; }
+      else if (el < p80) { rem = p80 - el; x.basis = 'typical'; }
+      else { rem = null; x.basis = 'late'; }
+      if (rem != null) x.eta = Math.round(rem + (x.queued || 0) * med);
+    }
+    const work = r.runs.filter(x => x.state === 'working' || x.state === 'waiting');
+    Object.assign(r, { typical: med, samples: d.length, working: work.length, waitingApproval: r.runs.filter(x => x.state === 'approval').length,
+      idle: r.runs.filter(x => x.state === 'idle').length, allDoneIn: !work.length ? 0 : work.some(x => x.eta == null) ? null : Math.max(...work.map(x => x.eta)) });
+    const rank = { working: 0, waiting: 1, approval: 2, idle: 3 };
+    r.runs.sort((a, b) => rank[a.state] - rank[b.state] || (b.elapsed || 0) - (a.elapsed || 0));
+    delete r.durs;
+  }
+  return { at: now, servers: res };
 });
 // Chat attachments (images, docs, any file): saved inside the run's own folder (<cwd>/.devhub-uploads/, git-ignored) and
 // listed at the end of the prompt, so Claude opens them with its Read tool — exactly like dropping a file into Claude Code.

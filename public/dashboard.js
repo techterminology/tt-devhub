@@ -278,6 +278,32 @@
 .dg{border:1px solid rgba(var(--acc-rgb),.22)!important}
 .vz-t th{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.05em;color:var(--dim)}
 .vz-t tbody tr{transition:background .15s}.vz-t tbody tr.click:hover{background:var(--hover)}
+.rn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px;align-items:start}
+.rn-c{display:flex;flex-direction:column;gap:12px;padding:16px!important;border-radius:20px!important}
+.rn-h{display:flex;align-items:center;gap:9px;min-width:0}.rn-n{font-size:15px}.rn-cnt{margin-left:auto;font-size:12.5px;color:var(--mute);white-space:nowrap}
+.rn-dot{width:9px;height:9px;border-radius:50%;background:var(--dim);flex:none}
+.rn-c.busy .rn-dot{background:var(--ok);box-shadow:0 0 0 3px var(--ok-bg);animation:rnP 2s ease-in-out infinite}.rn-c.off .rn-dot{background:var(--bad)}
+@keyframes rnP{50%{box-shadow:0 0 0 6px transparent}}
+.rn-done{border-radius:14px;padding:12px 14px;background:var(--card2)}.rn-c.busy .rn-done{background:var(--acc-bg)}.rn-c.off .rn-done{background:var(--bad-bg)}
+.rn-big{font-size:19px;font-weight:700;letter-spacing:-.01em}.rn-sm{font-size:12.5px;color:var(--mute);margin-top:2px}
+.rn-list{display:flex;flex-direction:column}
+.rn-r{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;row-gap:7px;padding:11px 6px;border-top:1px solid var(--line)}
+.rn-list>.rn-r:first-child{border-top:0}
+.rn-r.click{cursor:pointer}.rn-r.click:hover,.rn-r.click:focus-visible{background:var(--soft);outline:none}
+.rn-t{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rn-m{font-size:12px;color:var(--mute);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rn-step{font-size:12px;color:var(--ink);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rn-e{display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}.rn-e b{font-size:14px;white-space:nowrap}.rn-s{font-size:11.5px;color:var(--mute);white-space:nowrap}
+.rn-pill{font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--card2);color:var(--mute);white-space:nowrap}.rn-pill.warn{background:var(--warn-bg);color:var(--warn-ink)}
+.rn-bar{grid-column:1/-1;height:5px;border-radius:99px;background:var(--line);overflow:hidden}
+.rn-bar i{display:block;height:100%;border-radius:99px;background:var(--acc);transition:width .4s}
+.rn-r.waiting .rn-bar i{background:var(--dim)}
+.rn-bar.ind i{width:35%;animation:rnI 1.6s ease-in-out infinite}.rn-r.late .rn-bar i{background:#d49b2a}
+@keyframes rnI{0%{transform:translateX(-100%)}100%{transform:translateX(290%)}}
+.rn-idle>summary{cursor:pointer;font-size:12.5px;color:var(--mute);padding:4px 2px}.rn-idle[open]>summary{margin-bottom:4px}
+.rn-foot{font-size:11.5px;color:var(--dim)}
+@media(max-width:900px){.rn-grid{grid-template-columns:minmax(0,1fr);gap:12px}.rn-big{font-size:17px}}
+@media(prefers-reduced-motion:reduce){.rn-c.busy .rn-dot,.rn-bar.ind i{animation:none}}
 .vz-fold{border-radius:18px}.vz-fold>summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:2px;padding:14px 44px 14px 16px;background:var(--card);border-radius:18px;box-shadow:0 1px 2px rgba(60,50,30,.05),0 6px 18px -12px rgba(60,50,30,.2);position:relative;-webkit-tap-highlight-color:transparent}
 .vz-fold>summary::-webkit-details-marker{display:none}
 .vz-fold>summary::after{content:"";position:absolute;right:18px;top:50%;width:9px;height:9px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:translateY(-70%) rotate(45deg);transition:transform .2s}
@@ -360,13 +386,63 @@
   let days = +(localStorage.getItem('devhub-days') || 30), refreshTimer = null, lastData = null;
 
   const openFolds = new Set();
+  // ================= Running now, per server (admin): what is working and roughly when it finishes =================
+  const dur = ms => { const m = Math.max(1, Math.round(ms / 60e3)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : ''); };
+  const atClock = ms => new Date(Date.now() + ms).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+  const baseName = p => String(p || '').replace(/\/+$/, '').split('/').pop() || '/';
+  function runRowEl(r, x) {
+    const row = el('div', { class: 'rn-r ' + x.state + (x.basis === 'late' ? ' late' : '') });
+    const meta = [x.owner || (x.kind === 'terminal' ? 'terminal' : null), x.cwd ? baseName(x.cwd) : null].filter(Boolean).join(' · ');
+    const step = x.todo && x.todo.total ? `Step ${Math.min(x.todo.done + 1, x.todo.total)} of ${x.todo.total}${x.todo.now ? ': ' + x.todo.now : ''}` : null;
+    let right, sub = null, frac = null;
+    if (x.state === 'approval') right = el('span', { class: 'rn-pill warn', text: 'Needs approval' });
+    else if (x.state === 'idle') right = el('span', { class: 'rn-pill', text: 'Idle' });
+    else if (x.state === 'waiting') { right = el('b', { text: '~' + dur(x.eta) + ' left' }); sub = 'limit wait · resumes ' + atClock(x.waitingUntil - Date.now()); }
+    else if (x.eta == null) { right = el('span', { class: 'rn-pill warn', text: 'Longer than usual' }); sub = 'running ' + dur(x.elapsed || 0); }
+    else { right = el('b', { text: '~' + dur(x.eta) + ' left' }); sub = 'by ' + atClock(x.eta); frac = x.todo && x.basis === 'steps' ? x.todo.done / x.todo.total : (x.elapsed || 0) / ((x.elapsed || 0) + x.eta); }
+    row.append(
+      el('div', { class: 'rn-l' }, [el('div', { class: 'rn-t', text: x.title, title: x.title }),
+        el('div', { class: 'rn-m', text: [meta, x.state === 'idle' ? null : x.elapsed != null ? 'working ' + dur(x.elapsed) : null, x.queued ? `+${x.queued} queued` : null].filter(Boolean).join(' · ') }),
+        step ? el('div', { class: 'rn-step', text: step, title: step }) : null]),
+      el('div', { class: 'rn-e' }, [right, sub ? el('span', { class: 'rn-s', text: sub }) : null]));
+    if (x.state === 'working' || x.state === 'waiting') row.append(el('div', { class: 'rn-bar' + (frac == null ? ' ind' : '') }, el('i', { style: frac == null ? '' : `width:${Math.round(Math.min(.97, Math.max(.04, frac)) * 100)}%` })));
+    if (x.sessionId) { row.classList.add('click'); row.tabIndex = 0; row.title = 'Open this session';
+      const open = () => { if (r.server !== SRV && typeof setSrv === 'function') setSrv(r.server); go('code', x.sessionId); };
+      row.onclick = open; row.onkeydown = e => { if (e.key === 'Enter') open(); }; }
+    return row;
+  }
+  function runningNow(fr) {
+    const wrap = el('div', { class: 'rn-grid' });
+    if (!fr || !fr.servers) { wrap.append(el('div', { class: 'card vz-card small mute', text: 'Could not load what is running right now.' })); return wrap; }
+    const list = fr.servers.slice().sort((a, b) => (b.working + b.waitingApproval) - (a.working + a.waitingApproval) || a.server.localeCompare(b.server));
+    for (const r of list) {
+      const c = el('section', { class: 'card rn-c' + (!r.ok ? ' off' : r.working ? ' busy' : '') });
+      const counts = !r.ok ? 'Not reachable' : [`${r.working} working`, r.waitingApproval ? `${r.waitingApproval} need approval` : null, r.idle ? `${r.idle} idle` : null].filter(Boolean).join(' · ');
+      c.append(el('div', { class: 'rn-h' }, [el('i', { class: 'rn-dot' }), el('b', { class: 'rn-n', text: r.server }), el('span', { class: 'rn-cnt', text: counts })]));
+      let big, small;
+      if (!r.ok) { big = 'Server not reachable'; small = r.error || ''; }
+      else if (!r.working && !r.waitingApproval) { big = 'Nothing running'; small = r.idle ? 'Open windows are idle' : 'Free for new work'; }
+      else if (!r.working) { big = 'Waiting for you'; small = 'Approve to let it continue'; }
+      else if (r.allDoneIn == null) { big = 'Finish time unclear'; small = 'One run is taking longer than usual'; }
+      else { big = 'All done in ~' + dur(r.allDoneIn); small = 'around ' + atClock(r.allDoneIn); }
+      c.append(el('div', { class: 'rn-done' }, [el('div', { class: 'rn-big', text: big }), small ? el('div', { class: 'rn-sm', text: small }) : null]));
+      const act = r.runs.filter(x => x.state !== 'idle'), idle = r.runs.filter(x => x.state === 'idle');
+      if (act.length) { const b = el('div', { class: 'rn-list' }); for (const x of act) b.append(runRowEl(r, x)); c.append(b); }
+      if (idle.length) { const d = el('details', { class: 'rn-idle' }, [el('summary', { text: `${idle.length} idle window${idle.length > 1 ? 's' : ''}` })]);
+        const b = el('div', { class: 'rn-list' }); for (const x of idle) b.append(runRowEl(r, x)); d.append(b); c.append(d); }
+      if (r.ok) c.append(el('div', { class: 'rn-foot', text: r.samples ? `Estimates: a run here usually takes ~${dur(r.typical)} (last 14 days)${r.old ? ' · update this server for step-by-step progress' : ''}` : 'Estimates get better after a few finished runs' }));
+      wrap.append(c);
+    }
+    return wrap;
+  }
+
   window.renderDashboard = async function () {
     clearInterval(refreshTimer);
     if (!lastData || lastData.server !== SRV) main.innerHTML = '<div class="empty">Building dashboard… (first load reads every transcript)</div>';
     else main.querySelector('.vz-root')?.classList.add('vz-loading');
-    let d, fleet = null, tu = null;
+    let d, fleet = null, tu = null, fr = null;
     try {
-      [d, fleet, tu] = await Promise.all([api('/api/dashboard?days=' + days), isAdm() && ME.servers.length > 1 ? api('/api/servers').catch(() => null) : null, isAdm() ? api('/api/team-usage?days=' + days).catch(() => null) : null]);
+      [d, fleet, tu, fr] = await Promise.all([api('/api/dashboard?days=' + days), isAdm() && ME.servers.length > 1 ? api('/api/servers').catch(() => null) : null, isAdm() ? api('/api/team-usage?days=' + days).catch(() => null) : null, isAdm() ? api('/api/fleet-running').catch(() => null) : null]);
     } catch (e) { main.innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
     lastData = d;
     if (view !== 'overview') return;
@@ -409,6 +485,8 @@
       tile('Tool calls', fmtN(T.cur.tools), T.cur.tools, T.prev.tools, sp('tools'), null, 'term'),
       tile('Live right now', String(d.now.live), null, null, null, `${d.now.busy} working · ${d.now.procs} processes · ${d.now.jobsRunning} portal jobs`, 'pulse'),
       tile('Tokens processed', fmtN(T.cur.tokens), T.cur.tokens, T.prev.tokens, sp('tokens'), null, 'zap'));
+    if (isAdm()) { const nW = fr && fr.servers ? fr.servers.reduce((a, r) => a + (r.working || 0), 0) : 0, nS = fr && fr.servers ? fr.servers.length : 0;
+      root.append(sec('Running now', nS ? `${nW} working on ${nS} server${nS > 1 ? 's' : ''} · live` : 'live'), runningNow(fr)); }
     root.append(sec('At a glance', `${d.server} · last ${days} days`), kpis);
 
     if (!isAdm()) { root.append(sec('My workspace')); root.append(await myWorkspace()); }
