@@ -2868,6 +2868,129 @@ setInterval(async () => { if (limSyncBusy || !Object.keys(servers).length || !(s
     const view = JSON.stringify(sharedView()); await Promise.all(names.map(n => onServer(n, ADMIN, 'POST', '/api/agent/claude-limits', view).catch(() => null)));
   } finally { limSyncBusy = false; } }, 60e3).unref();
 setTimeout(() => { if (!process.env.HUB_URL) pushPoolAll(); }, 30000).unref();
+// ---------- session archive (hub only): one folder per project, holding a copy of every session of that project ----------
+// <SESSION_ARCHIVE_DIR or ~/tt-sessions>/<KEY>-<name>/<YYYY-MM-DD>_<session id>.jsonl (raw, resumable) + .md (readable),
+// pulled from this machine and from every agent. Secrets are masked in both copies. Copies stay even if the original is deleted.
+const ARCH_DIR = process.env.SESSION_ARCHIVE_DIR === 'off' ? null : path.resolve(process.env.SESSION_ARCHIVE_DIR || path.join(HOME, 'tt-sessions'));
+const ARCH_EVERY = 10 * 60e3;
+const archState = { running: false, lastRun: 0, lastMs: 0, copied: 0, errors: [], projects: [] };
+const SECRET_PATTERNS = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, '[REDACTED PRIVATE KEY]'],
+  [/\b(sk-ant-[a-z0-9]*-?)[A-Za-z0-9_-]{16,}/g, 'sk-ant-[REDACTED]'],
+  [/\bgithub_pat_[A-Za-z0-9_]{20,}/g, 'github_pat_[REDACTED]'],
+  [/\bgh[pousr]_[A-Za-z0-9]{20,}/g, 'gh_[REDACTED]'],
+  [/\bAKIA[0-9A-Z]{16}\b/g, 'AKIA[REDACTED]'],
+  [/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, 'xox-[REDACTED]'],
+  [/\bAIza[0-9A-Za-z_-]{35}\b/g, 'AIza[REDACTED]'],
+  [/\b(sk|rk|pk)_(live|test)_[A-Za-z0-9]{16,}/g, '$1_$2_[REDACTED]'],
+  [/\bsk-[A-Za-z0-9_-]{32,}/g, 'sk-[REDACTED]'],
+  [/\b(Bearer\s+)[A-Za-z0-9._~+\/-]{20,}=*/g, '$1[REDACTED]'],
+  [/(\/\/[^\/\s:@"'\\]+:)[^@\s"'\/\\]{3,}@/g, '$1[REDACTED]@'],
+  [/\b([A-Z0-9_]*(?:PASSWORD|PASSWD|PASS|TOKEN|SECRET|API_?KEY|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*\s*[=:]\s*)(\\?["']?)[^\s"'\\]{4,}/g, '$1$2[REDACTED]'],
+  [/((?:\\?")(?:password|passwd|pass|token|secret|api_?key|apiKey|access_?token|refresh_?token|client_?secret)\\?"\s*:\s*\\?")[^"\\]{4,}/gi, '$1[REDACTED]'],
+  [/(--?(?:password|passwd|pwd|token|secret|api-?key)[= ]+)[^\s"\\]{4,}/gi, '$1[REDACTED]'],
+];
+const maskSecrets = s => SECRET_PATTERNS.reduce((t, [re, to]) => t.replace(re, to), s);
+const slugName = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'project';
+const archDirName = pr => `${String(pr.key || 'P').toUpperCase().replace(/[^A-Z0-9]/g, '')}-${slugName(pr.name)}`;
+const sessDay = s => { const t = s.first ? new Date(s.first) : new Date(s.mtime || Date.now()); return isNaN(t) ? '0000-00-00' : t.toISOString().slice(0, 10); };
+// the project a session belongs to: the deepest project folder on that server containing the session's folder
+function projectOfSession(list, cwd) {
+  let best = null;
+  for (const pr of list) { const f = pr.folder.replace(/\/+$/, '') || '/';
+    if ((f === '/' || cwd === f || cwd.startsWith(f + '/')) && (!best || f.length > best.folder.length)) best = pr; }
+  return best;
+}
+// one raw .jsonl line → readable markdown (user prompts, replies, tool calls by name)
+function mdOfLine(r) {
+  if (!r || r.isSidechain) return '';
+  const when = r.timestamp ? ` _${String(r.timestamp).replace('T', ' ').slice(0, 16)}_` : '';
+  if (r.type === 'user' && r.message && !r.toolUseResult) { const t = textOf(r.message.content).trim(); return t && isHumanPrompt(r) ? `\n### 🧑 User${when}\n\n${t}\n` : ''; }
+  if (r.type === 'assistant' && r.message && Array.isArray(r.message.content)) return r.message.content.map(b =>
+    b.type === 'text' && b.text.trim() ? `\n### 🤖 Claude${when}\n\n${b.text.trim()}\n` : b.type === 'tool_use' ? `\n> 🔧 ${b.name} ${clip(JSON.stringify(b.input), 300).replace(/\n/g, ' ')}\n` : '').join('');
+  if (r.type === 'custom-title') return `\n_Renamed to “${r.customTitle}”_\n`;
+  return '';
+}
+async function writeSessionCopy(dir, s, server, lines) { // lines: async iterable of raw jsonl lines
+  const base = path.join(dir, `${sessDay(s)}_${s.id}`), tmpJ = base + '.jsonl.part', tmpM = base + '.md.part';
+  const j = fs.createWriteStream(tmpJ, { mode: 0o600 }), md = fs.createWriteStream(tmpM, { mode: 0o600 });
+  md.write(`# ${(s.customTitle || s.title || s.aiTitle || s.firstPrompt || 'Session').replace(/\s+/g, ' ').slice(0, 120)}\n\n` +
+    `- Session: \`${s.id}\`\n- Server: ${server}\n- Folder: \`${s.cwd}\`\n- Started: ${s.first || '?'}\n- Last activity: ${new Date(s.mtime || Date.now()).toISOString()}\n- Resume: \`claude --resume ${s.id}\` (in that folder)\n`);
+  for await (const line of lines) { if (!line.trim()) continue; const clean = maskSecrets(line);
+    if (!j.write(clean + '\n')) await new Promise(r => j.once('drain', r));
+    let o; try { o = JSON.parse(clean); } catch { continue; } const t = mdOfLine(o); if (t) md.write(t); }
+  await Promise.all([new Promise(r => j.end(r)), new Promise(r => md.end(r))]);
+  await fsp.rename(tmpJ, base + '.jsonl'); await fsp.rename(tmpM, base + '.md');
+}
+async function* linesOf(stream) { let buf = ''; stream.setEncoding && stream.setEncoding('utf8');
+  for await (const c of stream) { buf += c; let i; while ((i = buf.indexOf('\n')) >= 0) { yield buf.slice(0, i); buf = buf.slice(i + 1); } } if (buf) yield buf; }
+async function archiveRun() {
+  if (!ARCH_DIR || process.env.HUB_URL || archState.running) return archState;
+  archState.running = true; const t0 = Date.now(), errors = [], summary = []; let copied = 0;
+  try {
+    await fsp.mkdir(ARCH_DIR, { recursive: true, mode: 0o700 });
+    const projs = ((pj() || {}).projects || []).filter(pr => !pr.archived && pr.folder);
+    // existing folders by project id, so a renamed project keeps (renames) its folder
+    const byId = {};
+    for (const d of await fsp.readdir(ARCH_DIR, { withFileTypes: true }).catch(() => [])) if (d.isDirectory()) {
+      try { const m = JSON.parse(await fsp.readFile(path.join(ARCH_DIR, d.name, '.manifest.json'), 'utf8')); if (m.projectId) byId[m.projectId] = d.name; } catch {} }
+    const byServer = {}; for (const pr of projs) (byServer[pr.server || SERVER_NAME] ||= []).push(pr);
+    for (const [server, list] of Object.entries(byServer)) {
+      const srv = server === SERVER_NAME ? null : servers[server];
+      if (server !== SERVER_NAME && !srv) { errors.push(`${server}: server not connected`); continue; }
+      let sess;
+      try { sess = srv ? await remoteJson(srv, ADMIN, '/api/sessions', 60000) : await getIndex(); }
+      catch (e) { errors.push(`${server}: ${e.message}`); continue; }
+      const ctx = {};
+      for (const pr of list) {
+        const name = archDirName(pr), dir = path.join(ARCH_DIR, name);
+        if (byId[pr.id] && byId[pr.id] !== name) await fsp.rename(path.join(ARCH_DIR, byId[pr.id]), dir).catch(() => {});
+        await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
+        let man = { sessions: {} }; try { man = JSON.parse(await fsp.readFile(path.join(dir, '.manifest.json'), 'utf8')); } catch {}
+        man.sessions ||= {};
+        ctx[pr.id] = { pr, dir, name, man, n: 0 };
+      }
+      for (const s of Array.isArray(sess) ? sess : []) {
+        if (!s || !UUID_RE.test(s.id || '') || !s.cwd) continue;
+        const pr = projectOfSession(list, s.cwd); if (!pr) continue;
+        const c = ctx[pr.id], old = c.man.sessions[s.id];
+        if (old && old.size === s.size && old.mtime === s.mtime) continue; // unchanged since last copy
+        try {
+          if (srv) {
+            const r = await remoteCall(srv, ADMIN, 'GET', `/api/sessions/${s.id}/raw`, null, 300000);
+            if (r.statusCode !== 200) { r.resume && r.resume(); throw new Error(r.statusCode === 404 ? 'agent needs the latest DevHub update' : 'HTTP ' + r.statusCode); }
+            await writeSessionCopy(c.dir, s, server, linesOf(r));
+          } else {
+            const f = await findSession(s.id); if (!f) continue;
+            await writeSessionCopy(c.dir, s, server, linesOf(fs.createReadStream(f.file)));
+          }
+          c.man.sessions[s.id] = { size: s.size, mtime: s.mtime, day: sessDay(s), title: (s.customTitle || s.title || s.aiTitle || s.firstPrompt || '').replace(/\s+/g, ' ').slice(0, 100), cwd: s.cwd, copied: Date.now() };
+          copied++; c.n++;
+        } catch (e) { if (errors.length < 30) errors.push(`${server} ${s.id.slice(0, 8)}: ${e.message}`); }
+      }
+      for (const c of Object.values(ctx)) {
+        c.man.projectId = c.pr.id; c.man.project = c.pr.name; c.man.key = c.pr.key; c.man.server = server; c.man.folder = c.pr.folder; c.man.updated = Date.now();
+        await fsp.writeFile(path.join(c.dir, '.manifest.json'), JSON.stringify(c.man, null, 1), { mode: 0o600 });
+        const rows = Object.entries(c.man.sessions).sort((a, b) => b[1].mtime - a[1].mtime)
+          .map(([id, x]) => `| ${x.day} | [${(x.title || '(untitled)').replace(/[|\]\[]/g, ' ')}](${x.day}_${id}.md) | \`${id.slice(0, 8)}\` | ${new Date(x.mtime).toISOString().slice(0, 16).replace('T', ' ')} |`);
+        await fsp.writeFile(path.join(c.dir, 'README.md'), `# ${c.pr.name} (${c.pr.key})\n\nServer **${server}** · folder \`${c.pr.folder}\` · ${rows.length} sessions\n\n` +
+          `| Started | Title | Session | Last activity (UTC) |\n|---|---|---|---|\n${rows.join('\n')}\n`, { mode: 0o600 });
+        summary.push({ project: c.pr.name, key: c.pr.key, server, dir: c.name, sessions: rows.length, copiedNow: c.n });
+      }
+    }
+    await fsp.writeFile(path.join(ARCH_DIR, 'README.md'), `# TT DevHub — sessions by project\n\nUpdated ${new Date().toISOString()}\n\n| Project | Server | Folder | Sessions |\n|---|---|---|---|\n` +
+      summary.map(x => `| [${x.project} (${x.key})](${x.dir}/README.md) | ${x.server} | \`${x.dir}\` | ${x.sessions} |`).join('\n') + '\n', { mode: 0o600 });
+  } catch (e) { errors.push(e.message); }
+  Object.assign(archState, { running: false, lastRun: t0, lastMs: Date.now() - t0, copied, errors, projects: summary });
+  return archState;
+}
+if (ARCH_DIR && !process.env.HUB_URL) {
+  setTimeout(() => archiveRun().catch(() => {}), 90e3).unref();
+  setInterval(() => archiveRun().catch(() => {}), ARCH_EVERY).unref();
+}
+route('GET', /^\/api\/session-archive$/, async (req, m, url, u) => { if (!isAdmin(u)) throw err(403, 'admin only'); return { dir: ARCH_DIR, everyMin: ARCH_EVERY / 60e3, ...archState }; });
+route('POST', /^\/api\/session-archive\/run$/, async (req, m, url, u) => { if (!isAdmin(u)) throw err(403, 'admin only'); if (!ARCH_DIR) throw err(400, 'session archive is off');
+  audit(u, 'session-archive-run', {}); return archiveRun(); });
 // hub, every 3 h: warn the admin BEFORE work can stop — a server sign-in that has died or ends within 3 days, or too few saved backup accounts
 const loginWarned = {};
 async function loginWatch() {
@@ -3569,6 +3692,12 @@ async function handle(req, res) {
     return pipeFile(r.file, res);
   }
 
+  { const rm = req.method === 'GET' && !url.searchParams.get('server') && p.match(/^\/api\/sessions\/([0-9a-f-]{36})\/raw$/); if (rm) { // admin-only raw session file (the hub's session archive pulls this)
+    if (!isAdmin(u)) return send(res, 403, { error: 'admin only' });
+    const f = await findSession(rm[1]); if (!f) return send(res, 404, { error: 'session not found' });
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', ...SEC_HEADERS });
+    return pipeFile(f.file, res);
+  } }
   if (p === '/api/files/raw' && req.method === 'GET' && !(url.searchParams.get('server') && url.searchParams.get('server') !== SERVER_NAME)) {
     try {
       const abs = checkFilePath(u, url.searchParams.get('path'));
