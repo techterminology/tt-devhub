@@ -1403,6 +1403,7 @@ route('GET', /^\/api\/dashboard$/, async (req, m, url, u) => {
   const [all, live, procs] = await Promise.all([getIndex(), liveSessions(), processList()]);
   const idx = all.filter(s => inScope(u, s.cwd));
   const series = Object.fromEntries(keys.map(k => [k, { date: k, tokens: 0, out: 0, prompts: 0, tools: 0, sessions: 0, models: {} }]));
+  const prevSeries = Object.fromEntries(prevKeys.map(k => [k, { date: k, tokens: 0, out: 0, prompts: 0, tools: 0, sessions: 0 }]));
   const heat = Array.from({ length: 7 }, () => Array(24).fill(0));
   const models = {}, tools = {}, projects = {}, sess = [];
   const tot = { cur: { sessions: 0, prompts: 0, out: 0, tokens: 0, tools: 0 }, prev: { sessions: 0, prompts: 0, out: 0, tokens: 0, tools: 0 } };
@@ -1421,6 +1422,7 @@ route('GET', /^\/api\/dashboard$/, async (req, m, url, u) => {
         sOut += b.o; sPrompts += b.p; sTools += b.c;
       } else if (inPrev.has(k)) {
         prevActive = true;
+        const pd = prevSeries[k]; pd.tokens += b.t; pd.out += b.o; pd.prompts += b.p; pd.tools += b.c; pd.sessions++;
         Object.assign(tot.prev, { prompts: tot.prev.prompts + b.p, out: tot.prev.out + b.o, tokens: tot.prev.tokens + b.t, tools: tot.prev.tools + b.c });
       }
     }
@@ -1437,7 +1439,7 @@ route('GET', /^\/api\/dashboard$/, async (req, m, url, u) => {
   const myJobs = [...jobs.values()].filter(j => isAdmin(u) || j.owner === u.username);
   const ids = new Set(idx.map(s => s.id));
   const res = {
-    server: SERVER_NAME, days, generatedAt: Date.now(), totals: tot, series: keys.map(k => series[k]), heat,
+    server: SERVER_NAME, days, generatedAt: Date.now(), totals: tot, series: keys.map(k => series[k]), prevSeries: prevKeys.map(k => prevSeries[k]), heat,
     models: Object.entries(models).sort((a, b) => b[1] - a[1]).map(([name, out]) => ({ name, out })),
     tools: Object.entries(tools).sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name, n })),
     projects: Object.values(projects).sort((a, b) => b.out - a.out),

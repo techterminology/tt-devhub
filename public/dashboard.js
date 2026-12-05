@@ -126,6 +126,121 @@
       sev !== 'ok' ? el('div', { class: 'small', text: sev === 'crit' ? '✕ Critical' : '▲ High' }) : null]);
   }
 
+  // ---------- Analytics studio: one big interactive chart with metric tabs + previous-period comparison ----------
+  const prettyModel = n => { const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/i.exec(n || ''); return m ? m[1][0].toUpperCase() + m[1].slice(1) + ' ' + m[2] + (m[3] ? '.' + m[3] : '') : n; };
+  const METRICS = [['tokens', 'Tokens processed', 'everything Claude read and wrote'], ['out', 'Output tokens', 'text and code Claude wrote'], ['prompts', 'Prompts', 'messages sent to Claude'], ['tools', 'Tool calls', 'commands, file reads and edits'], ['sessions', 'Active sessions', 'chats with activity']];
+  function smoothPath(pts) {
+    const n = pts.length; if (n < 3) return 'M' + pts.map(p => p.join(',')).join('L');
+    const dx = [], m = [], t = [];
+    for (let i = 0; i < n - 1; i++) { dx[i] = pts[i + 1][0] - pts[i][0]; m[i] = (pts[i + 1][1] - pts[i][1]) / dx[i]; }
+    t[0] = m[0]; t[n - 1] = m[n - 2];
+    for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+    for (let i = 0; i < n - 1; i++) { if (!m[i]) { t[i] = t[i + 1] = 0; continue; } const a = t[i] / m[i], b = t[i + 1] / m[i], h = a * a + b * b; if (h > 9) { const k = 3 / Math.sqrt(h); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; } }
+    let d = `M${pts[0][0]},${pts[0][1]}`;
+    for (let i = 0; i < n - 1; i++) { const h = dx[i] / 3; d += `C${pts[i][0] + h},${pts[i][1] + t[i] * h} ${pts[i + 1][0] - h},${pts[i + 1][1] - t[i + 1] * h} ${pts[i + 1][0]},${pts[i + 1][1]}`; }
+    return d;
+  }
+  function trendChart(cur, prev, fmt, label) {
+    const narrow = matchMedia('(max-width:600px)').matches, W = narrow ? 400 : 760, H = narrow ? 250 : 270, L = narrow ? 40 : 50, R = narrow ? 8 : 14, T = 14, B = 30, n = cur.length, PW = W - L - R, PH = H - T - B;
+    const top = nice(Math.max(1, ...cur.map(x => x.v), ...(prev || []).map(x => x.v)));
+    const X = i => L + (n === 1 ? PW / 2 : (i / (n - 1)) * PW), Y = v => T + PH * (1 - v / top);
+    const s = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${label} per day, this period${prev ? ' and the previous period' : ''}` });
+    const gid = 'stg' + Math.random().toString(36).slice(2, 7), defs = sv('defs'), g = sv('linearGradient', { id: gid, x1: 0, y1: 0, x2: 0, y2: 1 });
+    g.append(sv('stop', { offset: '0%', 'stop-color': css('--acc'), 'stop-opacity': 0.22 }), sv('stop', { offset: '100%', 'stop-color': css('--acc'), 'stop-opacity': 0 })); defs.append(g); s.append(defs);
+    for (let i = 0; i <= 4; i++) { const y = T + PH * (1 - i / 4); s.append(sv('line', { x1: L, x2: W - R, y1: y, y2: y, stroke: i ? css('--vz-grid') : css('--vz-axis'), 'stroke-width': 1 })); const tx = sv('text', { x: L - 8, y: y + 4, 'text-anchor': 'end', class: 'vz-tick' }); tx.textContent = fmt(top * i / 4); s.append(tx); }
+    const step = Math.max(1, Math.ceil(n / (n <= 7 ? 7 : narrow ? 4 : 6)));
+    for (let i = 0; i < n; i += step) { const tx = sv('text', { x: X(i), y: H - 8, 'text-anchor': i === 0 && n > 1 ? 'start' : 'middle', class: 'vz-tick' }); tx.textContent = n <= 7 ? WD[new Date(cur[i].date + 'T12:00:00').getDay()] + ' ' + new Date(cur[i].date + 'T12:00:00').getDate() : shortDate(cur[i].date); s.append(tx); }
+    if (prev && prev.length === n) s.append(sv('path', { d: smoothPath(prev.map((x, i) => [X(i), Y(x.v)])), fill: 'none', stroke: css('--vz-prev') || '#b5afa4', 'stroke-width': 2, 'stroke-dasharray': '5 4', 'stroke-linecap': 'round' }));
+    const pts = cur.map((x, i) => [X(i), Y(x.v)]), line = smoothPath(pts);
+    if (n > 1) s.append(sv('path', { d: `${line}L${pts[n - 1][0]},${T + PH}L${pts[0][0]},${T + PH}Z`, fill: `url(#${gid})` }));
+    s.append(sv('path', { d: line, fill: 'none', stroke: css('--acc'), 'stroke-width': 2.25, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    s.append(sv('circle', { cx: pts[n - 1][0], cy: pts[n - 1][1], r: 4, class: 'st-dot' }));
+    const xl = sv('line', { y1: T, y2: T + PH, class: 'st-x st-hl' }), pd = sv('circle', { r: 4, class: 'st-pdot st-hl' }), cd = sv('circle', { r: 5, class: 'st-dot st-hl' });
+    s.append(xl, pd, cd);
+    const wrap = el('div', { class: 'st-wrap', tabindex: '0' }, s);
+    let at = n - 1;
+    const show = (i, evt) => {
+      at = Math.max(0, Math.min(n - 1, i)); const x = X(at); wrap.classList.add('hov');
+      xl.setAttribute('x1', x); xl.setAttribute('x2', x); cd.setAttribute('cx', x); cd.setAttribute('cy', Y(cur[at].v));
+      const p = prev && prev[at]; if (p) { pd.setAttribute('cx', x); pd.setAttribute('cy', Y(p.v)); pd.style.display = ''; } else pd.style.display = 'none';
+      const rows = [{ color: css('--acc'), value: fmt(cur[at].v), label: label.toLowerCase() }];
+      if (p) { rows.push({ color: css('--vz-prev') || '#b5afa4', value: fmt(p.v), label: `on ${shortDate(p.date)} (before)` }); if (p.v) { const dd = Math.round(((cur[at].v - p.v) / p.v) * 100); rows.push({ value: dd > 300 ? `↑ ${Math.round(cur[at].v / p.v)}×` : `${dd >= 0 ? '↑' : '↓'} ${Math.abs(dd)}%`, label: 'vs before' }); } }
+      const r = s.getBoundingClientRect(), e = evt && evt.clientX != null ? evt : { clientX: r.left + (x / W) * r.width, clientY: r.top + (Y(cur[at].v) / H) * r.height };
+      showTip(e, dayLabel(cur[at].date, cur[n - 1].date), rows);
+    };
+    wrap.addEventListener('pointermove', e => { const r = s.getBoundingClientRect(); show(Math.round((((e.clientX - r.left) / r.width) * W - L) / PW * (n - 1)), e); });
+    wrap.addEventListener('pointerleave', () => { wrap.classList.remove('hov'); hideTip(); });
+    wrap.addEventListener('focus', () => show(at)); wrap.addEventListener('blur', () => { wrap.classList.remove('hov'); hideTip(); });
+    wrap.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); show(at + (e.key === 'ArrowRight' ? 1 : -1)); } });
+    return wrap;
+  }
+  function insights(d) {
+    const T = d.totals, out = [];
+    if (T.cur.prompts) {
+      const per = T.cur.tokens / T.cur.prompts, pp = T.prev.prompts ? T.prev.tokens / T.prev.prompts : 0, dd = pp ? Math.round(((per - pp) / pp) * 100) : null;
+      out.push(['💡', `${fmtN(per)} tokens per prompt`, dd == null ? 'how much each message costs on average' : `${Math.abs(dd)}% ${dd <= 0 ? 'less' : 'more'} than the previous ${days} days${dd <= -5 ? ' — chats got cheaper' : dd >= 5 ? ' — chats got heavier' : ''}`]);
+    }
+    let best = [0, 0, 0]; d.heat.forEach((row, wd) => row.forEach((v, h) => { if (v > best[0]) best = [v, wd, h]; }));
+    if (best[0]) out.push(['⏱', `Busiest: ${WD[best[1]]} ${String(best[2]).padStart(2, '0')}:00`, `${best[0]} prompts in that hour slot (India time)`]);
+    const mt = d.models.reduce((a, m) => a + m.out, 0);
+    if (mt && d.models[0]) out.push(['🧠', `${prettyModel(d.models[0].name)} wrote ${pct(d.models[0].out, mt)}%`, `of all output · ${d.models.length} model${d.models.length > 1 ? 's' : ''} used`]);
+    const busiest = d.series.reduce((a, x) => (x.prompts > a.prompts ? x : a), d.series[0] || { prompts: 0 });
+    if (out.length < 3 && busiest.prompts) out.push(['📈', `Top day: ${shortDate(busiest.date)}`, `${busiest.prompts} prompts, ${fmtN(busiest.tokens)} tokens`]);
+    if (!out.length) return null;
+    return el('div', { class: 'st-ins' }, out.slice(0, 3).map(([i, b, t]) => el('div', { class: 'st-in' }, [el('div', { class: 'st-in-i', text: i, 'aria-hidden': 'true' }), el('div', { style: 'min-width:0' }, [el('b', { text: b }), el('span', { text: t })])])));
+  }
+  function studio(d, byModel) {
+    const c = el('section', { class: 'card vz-card st-card' });
+    let metric = localStorage.getItem('devhub-metric'); if (!METRICS.some(m => m[0] === metric)) metric = 'tokens';
+    let mode = localStorage.getItem('devhub-metric-mode') === 'models' ? 'models' : 'trend';
+    const ins = insights(d); if (ins) c.append(ins);
+    const tabs = el('div', { class: 'st-tabs', role: 'tablist', 'aria-label': 'Metric' }), view = el('div', { class: 'st-view', role: 'group', 'aria-label': 'Chart view' });
+    const head = el('div'), body = el('div'), tbl = el('div');
+    c.append(el('div', { class: 'st-bar' }, [tabs, view]), head, body, tbl);
+    const draw = () => {
+      const [k, label, hint] = METRICS.find(m => m[0] === metric), fmt = k === 'prompts' || k === 'tools' || k === 'sessions' ? v => fmtN(Math.round(v)) : fmtN;
+      tabs.replaceChildren(...METRICS.map(([mk, ml]) => { const b = el('button', { role: 'tab', 'aria-selected': String(mk === metric), class: mk === metric ? 'on' : '', text: ml }); b.onclick = () => { metric = mk; localStorage.setItem('devhub-metric', mk); draw(); }; return b; }));
+      const canSplit = k === 'out' && byModel.keys.length > 1, m2 = canSplit ? mode : 'trend';
+      view.replaceChildren(...(canSplit ? [['trend', 'Trend'], ['models', 'By model']].map(([v, t]) => { const b = el('button', { class: v === m2 ? 'on' : '', text: t }); b.onclick = () => { mode = v; localStorage.setItem('devhub-metric-mode', v); draw(); }; return b; }) : []));
+      view.style.display = canSplit ? '' : 'none';
+      const cur = d.totals.cur[k], prev = d.totals.prev[k], dd = prev ? Math.round(((cur - prev) / prev) * 100) : null;
+      head.replaceChildren(el('div', { class: 'st-head' }, [el('span', { class: 'st-big', text: fmtN(cur) }),
+        el('span', { class: 'vz-delta ' + (dd == null ? 'flat' : dd > 0 ? 'up' : dd < 0 ? 'down' : 'flat'), text: dd == null ? (cur ? 'new this period' : 'no activity') : dd > 300 ? `↑ ${Math.round(cur / prev)}× before` : `${dd >= 0 ? '↑' : '↓'} ${Math.abs(dd)}%` }),
+        el('span', { class: 'st-sub' }, [el('span', { text: `${label.toLowerCase()} in the last ${days} days · ${fmtN(prev)} the ${days} days before` }), el('span', { class: 'st-hint', text: ` · ${hint}` })])]));
+      const ps = Array.isArray(d.prevSeries) && d.prevSeries.length === d.series.length ? d.prevSeries.map(x => ({ date: x.date, v: x[k] || 0 })) : null;
+      if (m2 === 'models') body.replaceChildren(el('div', { class: 'st-leg' }, byModel.keys.map((mk, i) => el('span', {}, [el('span', { class: 'vz-swatch', style: `background:${byModel.colors[i]}` }), el('span', { text: prettyModel(mk) })]))), columns(byModel.series, byModel.keys, byModel.colors, matchMedia('(max-width:600px)').matches ? { height: 260, width: 400 } : { height: 270 }));
+      else body.replaceChildren(el('div', { class: 'st-leg' }, [el('span', {}, [el('i', { class: 'st-k' }), el('span', { text: `Last ${days} days` })]), ps ? el('span', {}, [el('i', { class: 'st-k prev' }), el('span', { text: `The ${days} days before` })]) : null]),
+        trendChart(d.series.map(x => ({ date: x.date, v: x[k] || 0 })), ps, fmt, label));
+      // table view: only days with activity, newest first
+      const act = [...d.series].reverse().filter(x => x.prompts || x.tools || x.out || x.tokens);
+      const det = el('details', { class: 'vz-table' }, [el('summary', { class: 'small', text: `Show as table · ${act.length} active day${act.length === 1 ? '' : 's'}${d.series.length - act.length ? ` (${d.series.length - act.length} quiet days hidden)` : ''}` })]);
+      const t = el('table'); t.append(el('thead', {}, el('tr', {}, ['Date', 'Prompts', 'Tool calls', 'Output tokens', 'Tokens processed', 'Active sessions'].map((h, i) => el('th', { class: i ? 'num' : '', text: h })))));
+      const tb = el('tbody'); for (const x of act) tb.append(el('tr', {}, [shortDate(x.date), fmtN(x.prompts), fmtN(x.tools), fmtN(x.out), fmtN(x.tokens), String(x.sessions)].map((v, i) => el('td', { class: i ? 'num' : '', text: v })))); t.append(tb); det.append(t);
+      tbl.replaceChildren(act.length ? det : el('div', { class: 'small mute', text: 'No activity in this period.' }));
+    };
+    draw();
+    return c;
+  }
+  // ---------- donut: share of a whole (≤5 slices, 2px gaps, legend with values) ----------
+  function donut(items, colorOf, fmt = fmtN, centre = 'total') {
+    const total = items.reduce((a, i) => a + i.v, 0), R = 58, SW = 18, C = 2 * Math.PI * R, S = 150;
+    const s = sv('svg', { viewBox: `0 0 ${S} ${S}`, width: S, height: S, role: 'img', 'aria-label': 'Share by model' });
+    s.append(sv('circle', { cx: S / 2, cy: S / 2, r: R, fill: 'none', stroke: css('--vz-empty'), 'stroke-width': SW }));
+    let off = 0; const gap = items.length > 1 ? 2.5 : 0, list = el('div', { class: 'st-dl' });
+    for (const it of items) {
+      const len = total ? (it.v / total) * C : 0, col = colorOf(it.name);
+      if (len > gap) { const a = sv('circle', { cx: S / 2, cy: S / 2, r: R, fill: 'none', stroke: col, 'stroke-width': SW, 'stroke-dasharray': `${len - gap} ${C - len + gap}`, 'stroke-dashoffset': String(-off), transform: `rotate(-90 ${S / 2} ${S / 2})` });
+        hover(a, e => showTip(e, prettyModel(it.name), [{ color: col, value: fmt(it.v), label: `(${pct(it.v, total)}%)` }])); s.append(a); }
+      off += len;
+      const row = el('div', { class: 'st-dr' }, [el('i', { style: `background:${col}` }), el('span', { class: 'n', text: prettyModel(it.name), title: it.name }), el('span', { class: 'v', text: fmt(it.v) }), el('span', { class: 'p', text: pct(it.v, total) + '%' })]);
+      hover(row, e => showTip(e, it.name, [{ color: col, value: fmt(it.v), label: `(${pct(it.v, total)}% of ${centre})` }])); list.append(row);
+    }
+    const t1 = sv('text', { x: S / 2, y: S / 2 + 2, 'text-anchor': 'middle', style: 'font-size:20px;font-weight:750;fill:var(--ink)' }); t1.textContent = fmt(total);
+    const t2 = sv('text', { x: S / 2, y: S / 2 + 19, 'text-anchor': 'middle', class: 'vz-tick' }); t2.textContent = centre; s.append(t1, t2);
+    return el('div', { class: 'st-donut' }, [s, list]);
+  }
+  const folderCell = f => { const p = String(f || '').replace(/^\/home\/[^/]+/, '~').replace(/\/+$/, ''), i = p.lastIndexOf('/'); return el('div', { class: 'st-f', title: f }, [el('b', { text: i >= 0 ? p.slice(i + 1) || p : p }), i > 0 ? el('span', { text: p.slice(0, i) }) : null]); };
+
   const STATUS = { critical: ['✕', 'Critical'], serious: ['▲', 'Serious'], warning: ['!', 'Warning'], info: ['i', 'Note'] };
   const card = (title, sub, body, extra) => { const c = el('section', { class: 'card vz-card' + (extra ? ' ' + extra : '') }); c.append(el('div', { class: 'vz-card-h' }, [el('h3', { text: title }), sub ? el('span', { class: 'small mute', text: sub }) : null])); c.append(...[].concat(body)); return c; };
 
@@ -304,6 +419,32 @@
 .rn-foot{font-size:11.5px;color:var(--dim)}
 @media(max-width:900px){.rn-grid{grid-template-columns:minmax(0,1fr);gap:12px}.rn-big{font-size:17px}}
 @media(prefers-reduced-motion:reduce){.rn-c.busy .rn-dot,.rn-bar.ind i{animation:none}}
+.vz-root{--vz-prev:#b5afa4}
+.st-card{padding:20px 22px 16px!important;border-radius:22px!important;display:flex;flex-direction:column;gap:14px}
+.st-ins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.st-in{display:flex;gap:10px;align-items:flex-start;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:11px 13px;min-width:0}
+.st-in-i{width:30px;height:30px;flex:none;border-radius:10px;display:grid;place-items:center;font-size:15px;background:rgba(var(--acc-rgb),.1)}
+.st-in b{display:block;font-size:13.5px;font-weight:650;line-height:1.3}.st-in span{display:block;font-size:12px;color:var(--mute);line-height:1.35;margin-top:2px}
+.st-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
+.st-tabs{display:flex;gap:4px;background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:3px;overflow-x:auto;scrollbar-width:none;max-width:100%}.st-tabs::-webkit-scrollbar{display:none}
+.st-tabs button{all:unset;cursor:pointer;font-size:12.5px;font-weight:600;color:var(--mute);padding:6px 13px;border-radius:999px;white-space:nowrap;transition:background .15s,color .15s}
+.st-tabs button:hover{color:var(--ink);background:var(--hover)}.st-tabs button.on{background:var(--ink);color:var(--bg)}
+.st-tabs button:focus-visible,.st-view button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.st-view{display:flex;gap:2px;border:1px solid var(--line);border-radius:10px;padding:2px}.st-view button{all:unset;cursor:pointer;font-size:12px;color:var(--mute);padding:4px 10px;border-radius:8px}.st-view button.on{background:var(--card2);color:var(--ink);font-weight:600}
+.st-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.st-big{font-size:34px;font-weight:750;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.1}
+.st-sub{font-size:12.5px;color:var(--mute)}
+.st-leg{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--mute)}.st-leg span{display:inline-flex;align-items:center;gap:6px}
+.st-k{width:18px;height:0;border-top:2.5px solid var(--acc);border-radius:2px}.st-k.prev{border-top:2px dashed var(--vz-prev)}
+.st-wrap{position:relative;touch-action:pan-y}.st-wrap svg{width:100%;height:auto;display:block;overflow:visible}
+.st-x{stroke:var(--ink);stroke-opacity:.22;stroke-width:1}.st-dot{fill:var(--acc);stroke:var(--vz-surface);stroke-width:2}.st-pdot{fill:var(--vz-surface);stroke:var(--vz-prev);stroke-width:2}
+.st-hl{opacity:0;transition:opacity .1s}.st-wrap.hov .st-hl{opacity:1}
+.st-donut{display:flex;align-items:center;gap:22px;flex-wrap:wrap}.st-donut svg{flex:none}
+.st-dl{flex:1;min-width:180px;display:flex;flex-direction:column;gap:9px}
+.st-dr{display:grid;grid-template-columns:10px minmax(0,1fr) auto auto;gap:9px;align-items:center;font-size:13px;padding:3px 4px;border-radius:8px}.st-dr:hover{background:var(--hover)}
+.st-dr i{width:10px;height:10px;border-radius:3px}.st-dr .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.st-dr .v{font-variant-numeric:tabular-nums;color:var(--mute);font-size:12px}.st-dr .p{font-weight:650;font-variant-numeric:tabular-nums;min-width:38px;text-align:right}
+.st-f{display:flex;flex-direction:column;gap:2px;min-width:0}.st-f b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.st-f span{font:11.5px ui-monospace,monospace;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vz-t td.st-fc{max-width:230px}
+@media(max-width:900px){.st-card{padding:16px 14px 12px!important}.st-ins{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:0 -14px;padding:0 14px}.st-ins::-webkit-scrollbar{display:none}.st-in{flex:0 0 78%;scroll-snap-align:start}.st-hint{display:none}.st-big{font-size:28px}.st-bar{gap:8px}}
 .vz-fold{border-radius:18px}.vz-fold>summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:2px;padding:14px 44px 14px 16px;background:var(--card);border-radius:18px;box-shadow:0 1px 2px rgba(60,50,30,.05),0 6px 18px -12px rgba(60,50,30,.2);position:relative;-webkit-tap-highlight-color:transparent}
 .vz-fold>summary::-webkit-details-marker{display:none}
 .vz-fold>summary::after{content:"";position:absolute;right:18px;top:50%;width:9px;height:9px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:translateY(-70%) rotate(45deg);transition:transform .2s}
@@ -501,23 +642,17 @@
     const colorOf = name => { const i = topModels.indexOf(name); return i >= 0 ? slot[i] : other; };
     const keys = [...topModels, ...(d.models.length > 4 ? ['Other'] : [])], colors = keys.map(colorOf);
     const colSeries = d.series.map(x => { const v = {}; for (const [m, n] of Object.entries(x.models)) { const k = topModels.includes(m) ? m : 'Other'; v[k] = (v[k] || 0) + n; } return { date: x.date, v }; });
-    const legend = el('div', { class: 'vz-legend' }, keys.map((k, i) => el('span', { class: 'vz-li' }, [el('span', { class: 'vz-swatch', style: `background:${colors[i]}` }), el('span', { text: k })])));
-    const tbl = el('details', { class: 'vz-table' }, [el('summary', { class: 'small', text: 'Show as table' })]);
-    const t = el('table'); t.append(el('thead', {}, el('tr', {}, ['Date', 'Prompts', 'Tool calls', 'Output tokens', 'Tokens processed', 'Active sessions'].map(h => el('th', { text: h })))));
-    const tb = el('tbody'); for (const x of [...d.series].reverse()) tb.append(el('tr', {}, [shortDate(x.date), x.prompts, x.tools, fmtN(x.out), fmtN(x.tokens), x.sessions].map((v, i) => el('td', { class: i ? 'num' : '', text: String(v) })))); t.append(tb); tbl.append(t);
-    root.append(el('div', { class: 'vz-grid2 wide' }, [
-      card('Output tokens per day', 'by model', [legend, columns(colSeries, keys, colors), tbl]),
-      card('Model mix', 'output tokens in period', hbars(d.models.map(m => ({ name: m.name, v: m.out })), { colorOf }))]));
-
+    root.append(studio(d, { series: colSeries, keys, colors }));
+    const mi = d.models.slice(0, 4).map(m => ({ name: m.name, v: m.out })), mo = d.models.slice(4).reduce((a, m) => a + m.out, 0); if (mo) mi.push({ name: 'Other', v: mo });
     root.append(el('div', { class: 'vz-grid2 wide' }, [
       card('When work happens', 'prompts by weekday and hour (India time)', heatmap(d.heat)),
-      card('Prompts per day', null, columns(d.series.map(x => ({ date: x.date, v: { Prompts: x.prompts } })), ['Prompts'], [css('--vz-1')], { height: 250, width: 440, fmt: v => String(Math.round(v)) }))]));
+      card('Model mix', 'share of output tokens', d.models.length ? donut(mi, colorOf, fmtN, 'output tokens') : el('div', { class: 'empty', text: 'No activity in this period.' }))]));
 
     // tools + projects
     const projT = el('table', { class: 'vz-t' });
     const ptop = Math.max(1, ...d.projects.map(p => p.out));
     projT.append(el('thead', {}, el('tr', {}, ['Folder', 'Sessions', 'Prompts', 'Output tokens', ''].map((h, i) => el('th', { class: i && i < 4 ? 'num' : '', text: h })))));
-    const pb = el('tbody'); for (const p of d.projects.slice(0, 10)) pb.append(el('tr', {}, [el('td', { class: 'mono small', text: p.folder }), el('td', { class: 'num', text: String(p.sessions) }), el('td', { class: 'num', text: String(p.prompts) }), el('td', { class: 'num', text: fmtN(p.out) }),
+    const pb = el('tbody'); for (const p of d.projects.slice(0, 10)) pb.append(el('tr', {}, [el('td', { class: 'st-fc' }, folderCell(p.folder)), el('td', { class: 'num', text: String(p.sessions) }), el('td', { class: 'num', text: String(p.prompts) }), el('td', { class: 'num', text: fmtN(p.out) }),
       el('td', { style: 'width:120px' }, el('div', { class: 'vz-thin' }, el('div', { style: `width:${Math.max(2, (p.out / ptop) * 100)}%` })))])); projT.append(pb);
     root.append(el('div', { class: 'vz-grid2' }, [card('Tools Claude used', 'calls in period', hbars(d.tools.map(x => ({ name: x.name, v: x.n })), { color: css('--vz-1'), fmt: v => fmtN(v) })),
       card('Busiest folders', 'by output tokens', d.projects.length ? el('div', { class: 'vz-scroll' }, projT) : el('div', { class: 'empty', text: 'No activity in this period.' }))]));
