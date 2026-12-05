@@ -2920,8 +2920,25 @@ route('POST', /^\/api\/agent\/claude-pool$/, async (req, m, url, u) => {
   requireAdmin(u); const b = await readBody(req, 64e3);
   const accounts = (Array.isArray(b.accounts) ? b.accounts : []).filter(a => a && TOKEN_RE.test(String(a.token || ''))).map(a => ({ id: String(a.id).slice(0, 40), name: String(a.name || 'account').slice(0, 60), token: String(a.token), email: a.email ? String(a.email).slice(0, 120) : null, plan: a.plan ? String(a.plan).slice(0, 40) : null }));
   poolCache = { enabled: !!b.enabled, accounts, retry: b.retry && typeof b.retry === 'object' ? { enabled: b.retry.enabled !== false, max: Math.min(5, Math.max(1, +b.retry.max || 2)) } : { enabled: true, max: 2 }, switchAt: +b.switchAt > 0.5 && +b.switchAt <= 1 ? +b.switchAt : 0.98, style: String(b.style || '').slice(0, STYLE_MAX), uiQA: b.uiQA !== false, compact: b.compact === 0 ? 0 : (+b.compact >= 50000 && +b.compact <= 1000000 ? +b.compact : COMPACT_DEFAULT) }; fs.writeFileSync(POOL_FILE, JSON.stringify(poolCache), { mode: 0o600 });
+  syncCliCompact(poolCache.compact);
   return { ok: true, accounts: accounts.length, enabled: poolCache.enabled };
 });
+// Smart chats for VS Code / terminal too: the same summarise point goes into this server's own ~/.claude/settings.json
+// (env CLAUDE_CODE_AUTO_COMPACT_WINDOW), so chats opened outside the portal also stop growing to ~1M tokens. Other keys are kept;
+// an unreadable settings file is never overwritten; 0 (off) removes the value again.
+function syncCliCompact(c) {
+  const f = path.join(os.homedir(), '.claude', 'settings.json'), K = 'CLAUDE_CODE_AUTO_COMPACT_WINDOW';
+  try {
+    let j = {}, mode = 0o600;
+    if (fs.existsSync(f)) { mode = fs.statSync(f).mode & 0o777; j = JSON.parse(fs.readFileSync(f, 'utf8') || '{}'); if (!j || typeof j !== 'object' || Array.isArray(j)) return; }
+    const want = c > 0 ? String(c) : null, cur = j.env && j.env[K] != null ? String(j.env[K]) : null;
+    if (want === cur) return;
+    if (want) (j.env && typeof j.env === 'object' ? j.env : (j.env = {}))[K] = want; else { delete j.env[K]; if (!Object.keys(j.env).length) delete j.env; }
+    fs.mkdirSync(path.dirname(f), { recursive: true }); const tmp = f + '.tt-tmp';
+    fs.writeFileSync(tmp, JSON.stringify(j, null, 2) + '\n', { mode }); fs.renameSync(tmp, f);
+    audit({ username: 'hub' }, 'cli-compact', { value: want || 'off' });
+  } catch (e) { console.error('[smart chats] could not update ~/.claude/settings.json:', e.message); }
+}
 // hub: saved accounts (vault) + per-server choice
 const vault = () => (settings.claudeAccounts ||= []);
 const vaultView = a => ({ id: a.id, name: a.name, email: a.email || null, plan: a.plan || null, last4: a.token.slice(-4), addedAt: a.addedAt });
