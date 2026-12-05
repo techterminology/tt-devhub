@@ -245,6 +245,65 @@
   const card = (title, sub, body, extra) => { const c = el('section', { class: 'card vz-card' + (extra ? ' ' + extra : '') }); c.append(el('div', { class: 'vz-card-h' }, [el('h3', { text: title }), sub ? el('span', { class: 'small mute', text: sub }) : null])); c.append(...[].concat(body)); return c; };
 
 
+  // ================= Security & risk command center (admin) =================
+  const SEC_ST = { ...STATUS, ok: ['✓', 'OK'], unknown: ['?', 'Unknown'] }, SEC_ORDER = { critical: 0, serious: 1, warning: 2, unknown: 3, info: 4, ok: 5 };
+  const secBand = s => s == null ? ['unknown', 'No data'] : s >= 85 ? ['good', 'Good'] : s >= 60 ? ['warn', 'Fair'] : s >= 35 ? ['serious', 'At risk'] : ['crit', 'Critical'];
+  const BAND_IC = { good: '✓', warn: '!', serious: '▲', crit: '✕', unknown: '?' };
+  const secRing = (score, size, stroke) => {
+    const r = (size - stroke) / 2, c = 2 * Math.PI * r, [b] = secBand(score), p = score == null ? 0 : Math.max(0.02, score / 100);
+    const w = el('div', { class: 'sc-ring sc-' + b, style: `width:${size}px;height:${size}px`, role: 'img', 'aria-label': `Security score ${score == null ? 'unknown' : score + ' of 100'}` });
+    w.innerHTML = `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" aria-hidden="true"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--line)" stroke-width="${stroke}"/><circle class="sc-arc" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 ${size / 2} ${size / 2})"/></svg>`;
+    w.append(el('b', { text: score == null ? '–' : String(score) })); return w;
+  };
+  const secCount = list => { const n = { critical: 0, serious: 0, warning: 0 }; for (const s of list) for (const c of s.checks || []) if (c.status in n) n[c.status]++; return n; };
+  const secChips = n => el('div', { class: 'sc-chips' }, ['critical', 'serious', 'warning'].map(k => el('span', { class: 'sc-chip ' + k + (n[k] ? '' : ' zero') }, [el('i', { text: SEC_ST[k][0], 'aria-hidden': 'true' }), el('b', { text: String(n[k]) }), el('span', { text: ' ' + SEC_ST[k][1].toLowerCase() })])));
+  let lastSec = null;
+  let secOpen = localStorage.getItem('devhub-sec-open') || '';
+  function secCenter(fs, onRescan) {
+    const wrap = el('div', { class: 'sc-root' });
+    if (fs === 'loading') { wrap.append(el('div', { class: 'card vz-card small mute', text: 'Checking every server… (SSH, firewall, open ports, updates)' })); return wrap; }
+    if (!fs || !fs.servers) { wrap.append(el('div', { class: 'card vz-card small mute', text: 'Could not run the security checks.' })); return wrap; }
+    const list = fs.servers.slice().sort((a, b) => (a.score == null ? -1 : a.score) - (b.score == null ? -1 : b.score) || a.server.localeCompare(b.server));
+    const [band, bandL] = secBand(fs.score), n = secCount(list), worst = list.find(s => s.score != null);
+    const scanned = Math.round((Date.now() - fs.at) / 60e3), rb = el('button', { class: 'btn sc-rescan', text: 'Re-scan' });
+    rb.onclick = async () => { rb.disabled = true; rb.textContent = 'Scanning…'; try { onRescan(await api('/api/fleet-security?fresh=1')); } catch (e) { rb.textContent = 'Failed — retry'; rb.disabled = false; } };
+    wrap.append(el('section', { class: 'card vz-card sc-top' }, [secRing(fs.score, 132, 12),
+      el('div', { class: 'sc-top-t' }, [el('div', { class: 'sc-eyebrow', text: 'Fleet security score' }),
+        el('div', { class: 'sc-band sc-' + band }, [el('i', { text: BAND_IC[band], 'aria-hidden': 'true' }), el('span', { text: bandL })]),
+        el('p', { class: 'sc-sub', text: `Average of ${list.filter(x => x.score != null).length} server${list.filter(x => x.score != null).length !== 1 ? 's' : ''}${list.some(x => x.score == null) ? ` (${list.filter(x => x.score == null).length} not reporting)` : ''}${worst && list.length > 1 ? ` · weakest: ${worst.server} (${worst.score})` : ''}` }), secChips(n)]),
+      el('div', { class: 'sc-act' }, [rb, el('span', { class: 'small mute', text: scanned < 1 ? 'Scanned just now' : `Scanned ${scanned} min ago` })])]));
+    const grid = el('div', { class: 'sc-grid' });
+    for (const s of list) {
+      const checks = (s.checks || []).slice().sort((a, b) => SEC_ORDER[a.status] - SEC_ORDER[b.status]), bad = checks.filter(c => SEC_ORDER[c.status] <= 3), okN = checks.filter(c => c.status === 'ok').length;
+      const [b, bl] = secBand(s.score), open = secOpen === s.server;
+      const c = el('section', { class: 'card sc-card' + (open ? ' open' : '') + (s.ok === false && !s.old ? ' off' : '') });
+      const head = el('button', { class: 'sc-head', 'aria-expanded': String(open) }, [secRing(s.score, 54, 6),
+        el('div', { class: 'sc-name' }, [el('b', { text: s.server }), el('span', { class: 'sc-band sm sc-' + b }, [el('i', { text: BAND_IC[b], 'aria-hidden': 'true' }), el('span', { text: s.ok === false ? (s.old ? 'Needs update' : 'Offline') : bl })]),
+          el('span', { class: 'small mute', text: s.ok === false ? '' : `${bad.length ? bad.length + ' to fix' : 'Nothing to fix'} · ${okN} passed` })]),
+        el('span', { class: 'sc-chev', 'aria-hidden': 'true', text: '›' })]);
+      head.onclick = () => { secOpen = open ? '' : s.server; localStorage.setItem('devhub-sec-open', secOpen); onRescan(fs); };
+      c.append(head);
+      if (!open) {
+        const top = el('ul', { class: 'sc-top3' }); for (const k of bad.slice(0, 3)) top.append(el('li', { class: k.status }, [el('i', { text: SEC_ST[k.status][0], 'aria-hidden': 'true' }), el('span', { text: k.title })]));
+        if (bad.length > 3) top.append(el('li', { class: 'more', text: `+${bad.length - 3} more` }));
+        if (!bad.length) top.append(el('li', { class: 'ok' }, [el('i', { text: '✓', 'aria-hidden': 'true' }), el('span', { text: 'All checks passed' })]));
+        c.append(top);
+      } else {
+        const cats = [...new Set(checks.map(k => k.cat))], body = el('div', { class: 'sc-detail' });
+        for (const cat of ['SSH', 'Network', 'Updates', 'Files', 'DevHub', ...cats].filter((x, i, a) => cats.includes(x) && a.indexOf(x) === i)) {
+          const g = el('div', { class: 'sc-grp' }, el('h4', { text: cat === 'Files' ? 'Files & secrets' : cat === 'Network' ? 'Firewall & open ports' : cat }));
+          for (const k of checks.filter(x => x.cat === cat)) g.append(el('div', { class: 'sc-row ' + k.status }, [
+            el('span', { class: 'sc-st' }, [el('i', { text: SEC_ST[k.status][0], 'aria-hidden': 'true' }), el('span', { text: SEC_ST[k.status][1] })]),
+            el('div', { class: 'sc-rt' }, [el('b', { text: k.title }), k.detail ? el('span', { class: 'small mute', text: k.detail }) : null, k.fix ? el('div', { class: 'sc-fix' }, [el('span', { text: 'How to fix' }), el('code', { text: k.fix })]) : null])]));
+          body.append(g);
+        }
+        c.append(body, el('p', { class: 'small mute sc-note', text: 'Read-only checks · no changes are made to the server. Cloud firewalls and root-only logs are not visible.' }));
+      }
+      grid.append(c);
+    }
+    wrap.append(grid); return wrap;
+  }
+
   // ================= Daily summary (everyone) + Team usage (admin) =================
   const istDayC = t => new Date(+t + 5.5 * 3600e3).toISOString().slice(0, 10);
   const dayLabel = (k, today) => k === today ? 'Today' : k === istDayC(Date.parse(today + 'T12:00:00+05:30') - 864e5) ? 'Yesterday' : new Date(k + 'T12:00:00+05:30').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -420,6 +479,27 @@
 @media(max-width:900px){.rn-grid{grid-template-columns:minmax(0,1fr);gap:12px}.rn-big{font-size:17px}}
 @media(prefers-reduced-motion:reduce){.rn-c.busy .rn-dot,.rn-bar.ind i{animation:none}}
 .vz-root{--vz-prev:#b5afa4}
+.sc-root{display:flex;flex-direction:column;gap:14px}.sc-top{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:20px 22px!important;background:linear-gradient(135deg,var(--card) 55%,var(--card2))}
+.sc-ring{position:relative;flex:none;display:grid;place-items:center}.sc-ring svg{position:absolute;inset:0}.sc-ring b{position:relative;font-size:30px;font-weight:750;letter-spacing:-.03em;color:var(--ink);font-variant-numeric:tabular-nums}.sc-card .sc-ring b{font-size:16px}
+.sc-arc{transition:stroke-dasharray .6s ease}.sc-good .sc-arc{stroke:var(--st-good)}.sc-warn .sc-arc{stroke:var(--st-warn)}.sc-serious .sc-arc{stroke:var(--st-serious)}.sc-crit .sc-arc{stroke:var(--st-crit)}.sc-unknown .sc-arc{stroke:var(--dim)}
+.sc-top-t{flex:1;min-width:220px;display:flex;flex-direction:column;gap:6px}.sc-eyebrow{font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}.sc-sub{margin:0;color:var(--mute);font-size:13.5px}
+.sc-band{display:inline-flex;align-items:center;gap:8px;font-size:22px;font-weight:700;color:var(--ink)}.sc-band i{font-style:normal;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;font-size:13px;color:#fff;background:var(--dim)}.sc-band.sm{font-size:13px;font-weight:600;gap:6px}.sc-band.sm i{width:17px;height:17px;font-size:10px}
+.sc-band.sc-good i{background:var(--st-good)}.sc-band.sc-warn i{background:var(--st-warn);color:#3b2a00}.sc-band.sc-serious i{background:var(--st-serious)}.sc-band.sc-crit i{background:var(--st-crit)}
+.sc-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}.sc-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px 4px 5px;border-radius:999px;background:var(--card2);border:1px solid var(--line);font-size:12.5px;color:var(--mute)}.sc-chip b{color:var(--ink)}.sc-chip.zero{opacity:.55}
+.sc-chip i,.sc-top3 i,.sc-st i{font-style:normal;display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;font-size:10px;font-weight:700;color:#fff;flex:none}
+.critical>i,.sc-st i{background:var(--st-crit)}.serious>i{background:var(--st-serious)}.warning>i{background:var(--st-warn);color:#3b2a00!important}.info>i,.unknown>i{background:var(--dim)}.ok>i{background:var(--st-good)}
+.sc-row.critical .sc-st i{background:var(--st-crit)}.sc-row.serious .sc-st i{background:var(--st-serious)}.sc-row.warning .sc-st i{background:var(--st-warn);color:#3b2a00}.sc-row.info .sc-st i,.sc-row.unknown .sc-st i{background:var(--dim)}.sc-row.ok .sc-st i{background:var(--st-good)}
+.sc-act{display:flex;flex-direction:column;align-items:flex-end;gap:6px}.sc-rescan{min-height:38px}
+.sc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}.sc-card{padding:0!important;overflow:hidden;transition:box-shadow .2s,transform .2s}.sc-card:hover{box-shadow:0 8px 24px rgba(60,40,20,.09)}.sc-card.open{grid-column:1/-1}.sc-card.off{border-color:var(--st-crit)}
+.sc-head{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:14px;padding:14px 16px;cursor:pointer}.sc-head:focus-visible{outline:2px solid var(--acc);outline-offset:-2px;border-radius:14px}.sc-head:hover{background:var(--hover)}
+.sc-name{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}.sc-name>b{font-size:15.5px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sc-chev{font-size:22px;color:var(--dim);transition:transform .2s}.sc-card.open .sc-chev{transform:rotate(90deg)}
+.sc-top3{list-style:none;margin:0;padding:2px 16px 14px;display:flex;flex-direction:column;gap:7px}.sc-top3 li{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--ink);line-height:1.35}.sc-top3 li.more{color:var(--dim);padding-left:26px}
+.sc-detail{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:4px 22px;padding:4px 18px 8px;border-top:1px solid var(--line)}.sc-grp h4{margin:14px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim)}
+.sc-row{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.sc-row:last-child{border-bottom:0}.sc-st{flex:none;width:86px;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--mute);align-self:flex-start}
+.sc-rt{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:13.5px}.sc-rt b{color:var(--ink);font-weight:600}.sc-fix{margin-top:4px;display:flex;flex-direction:column;gap:3px}.sc-fix span{font-size:11px;font-weight:650;color:var(--acc);text-transform:uppercase;letter-spacing:.05em}.sc-fix code{display:block;background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;white-space:pre-wrap;word-break:break-word;color:var(--ink)}
+.sc-row.ok .sc-rt b{font-weight:500;color:var(--mute)}.sc-note{padding:0 18px 14px;margin:0}
+@media(max-width:600px){.sc-top{gap:14px;padding:16px!important}.sc-top .sc-ring{width:100px!important;height:100px!important}.sc-top .sc-ring svg{width:100px;height:100px}.sc-ring b{font-size:24px}.sc-act{flex-direction:row;align-items:center;width:100%;justify-content:space-between}.sc-detail{grid-template-columns:1fr;padding:2px 14px 6px}.sc-st{width:auto}.sc-st span{display:none}.sc-band{font-size:19px}}
+@media(prefers-reduced-motion:reduce){.sc-arc,.sc-card,.sc-chev{transition:none}}
 .st-card{padding:20px 22px 16px!important;border-radius:22px!important;display:flex;flex-direction:column;gap:14px}
 .st-ins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .st-in{display:flex;gap:10px;align-items:flex-start;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:11px 13px;min-width:0}
@@ -627,7 +707,10 @@
       tile('Live right now', String(d.now.live), null, null, null, `${d.now.busy} working · ${d.now.procs} processes · ${d.now.jobsRunning} portal jobs`, 'pulse'),
       tile('Tokens processed', fmtN(T.cur.tokens), T.cur.tokens, T.prev.tokens, sp('tokens'), null, 'zap'));
     if (isAdm()) { const nW = fr && fr.servers ? fr.servers.reduce((a, r) => a + (r.working || 0), 0) : 0, nS = fr && fr.servers ? fr.servers.length : 0;
-      root.append(sec('Running now', nS ? `${nW} working on ${nS} server${nS > 1 ? 's' : ''} · live` : 'live'), runningNow(fr)); }
+      root.append(sec('Running now', nS ? `${nW} working on ${nS} server${nS > 1 ? 's' : ''} · live` : 'live'), runningNow(fr));
+      let secNode = null; const drawSec = x => { if (x && x.servers) lastSec = x; const nn = secCenter(x, drawSec); if (secNode) secNode.replaceWith(nn); secNode = nn; };
+      drawSec(lastSec || 'loading'); root.append(sec('Security & risk', 'read-only checks on every server'), secNode);
+      api('/api/fleet-security').then(drawSec, () => drawSec(null)); }
     root.append(sec('At a glance', `${d.server} · last ${days} days`), kpis);
 
     if (!isAdm()) { root.append(sec('My workspace')); root.append(await myWorkspace()); }

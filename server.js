@@ -1176,6 +1176,132 @@ async function runningHere() {
     startedAt: l.startedAt || null, status: String(l.status || 'busy'), since: l.updatedAt || l.startedAt || null });
   return { server: SERVER_NAME, runs, durs: all.filter(j => j.startedAt >= since && goodDur(j)).map(j => j.endedAt - j.startedAt).slice(-400) };
 }
+// ================= Security & risk: read-only checks this server can do without root; the hub combines every server =================
+const SEC_W = { critical: 30, serious: 15, warning: 6, info: 0, ok: 0, unknown: 0 };
+const RISKY_PORTS = { 3306: 'MySQL', 3307: 'MySQL', 5432: 'PostgreSQL', 6379: 'Redis', 6380: 'Redis', 27017: 'MongoDB', 9200: 'Elasticsearch', 11211: 'Memcached', 5984: 'CouchDB', 8086: 'InfluxDB', 2375: 'Docker API', 2376: 'Docker API', 445: 'Windows file sharing (SMB)', 139: 'SMB', 5900: 'VNC', 3389: 'Remote desktop', 6000: 'X11', 8069: 'Odoo (direct)', 9100: 'Node exporter / printer' };
+const readTxt = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
+const execTxt = (cmd, args, ms = 5000) => new Promise(r => execFile(cmd, args, { timeout: ms, maxBuffer: 4 << 20 }, (e, out) => r(e && !out ? null : String(out || ''))));
+function sshdOptions() {
+  const opts = {}, seen = new Set(); let readable = false;
+  const walk = f => {
+    if (seen.has(f)) return; seen.add(f); const t = readTxt(f); if (t == null) return; readable = true;
+    for (const raw of t.split('\n')) {
+      const line = raw.replace(/#.*/, '').trim(); if (!line) continue;
+      const [k, ...rest] = line.split(/\s+/), key = k.toLowerCase(), val = rest.join(' ');
+      if (key === 'match') return; // options inside Match blocks apply to some users only
+      if (key === 'include') { for (const pat of rest) { const p = pat.startsWith('/') ? pat : '/etc/ssh/' + pat; if (p.includes('*')) { const dir = path.dirname(p), re = new RegExp('^' + path.basename(p).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$'); let names = []; try { names = fs.readdirSync(dir).filter(n => re.test(n)).sort(); } catch {} names.forEach(n => walk(path.join(dir, n))); } else walk(p); } continue; }
+      if (!(key in opts)) opts[key] = val.toLowerCase(); // sshd: the first value wins
+    }
+  };
+  walk('/etc/ssh/sshd_config');
+  return readable ? opts : null;
+}
+function listenPorts(txt) {
+  const out = [];
+  for (const l of (txt || '').split('\n')) {
+    const f = l.trim().split(/\s+/); if (f.length < 4) continue; const a = f[3], i = a.lastIndexOf(':'); if (i < 0) continue;
+    const port = +a.slice(i + 1), host = a.slice(0, i).replace(/^\[|\]$/g, '').replace(/%.*/, '');
+    if (!port || /^127\.|^::1$|^localhost$/.test(host)) continue;
+    const tail = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host), lan = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|fd|fe80)/i.test(host);
+    out.push({ port, host, scope: tail ? 'tailscale' : lan ? 'lan' : 'public' });
+  }
+  const m = new Map(); for (const p of out) if (!m.has(p.port) || p.scope === 'public') m.set(p.port, p); return [...m.values()].sort((a, b) => a.port - b.port);
+}
+async function authFails24() {
+  const f = ['/var/log/auth.log', '/var/log/secure'].find(x => { try { fs.accessSync(x, fs.constants.R_OK); return true; } catch { return false; } });
+  if (!f) return null;
+  let txt = ''; try { const st = fs.statSync(f), fd = fs.openSync(f, 'r'), len = Math.min(st.size, 8 << 20), b = Buffer.alloc(len); fs.readSync(fd, b, 0, len, st.size - len); fs.closeSync(fd); txt = b.toString('utf8'); } catch { return null; }
+  const since = Date.now() - 864e5, yr = new Date().getFullYear(); let n = 0; const ips = new Map();
+  for (const l of txt.split('\n')) {
+    if (!/sshd\[\d+\]: (Failed password|Invalid user|Failed publickey|authentication failure)/.test(l)) continue;
+    let t = Date.parse(l.slice(0, 32).split(' ')[0]); if (isNaN(t)) t = Date.parse(l.slice(0, 15) + ' ' + yr);
+    if (t > Date.now() + 864e5) t = new Date(t).setFullYear(yr - 1);
+    if (isNaN(t) || t < since) continue; n++; const ip = (/from ([0-9a-f.:]+)/i.exec(l) || [])[1]; if (ip) ips.set(ip, (ips.get(ip) || 0) + 1);
+  }
+  return { n, ips: ips.size, top: [...ips.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([ip, c]) => `${ip} (${c})`) };
+}
+async function securityHere() {
+  const C = [], add = (cat, id, title, status, detail, fix) => C.push({ cat, id, title, status, detail: detail || '', fix: fix || '' });
+  const [ssTxt, f2b, fwd, fails] = await Promise.all([execTxt('ss', ['-tlnH']), execTxt('systemctl', ['is-active', 'fail2ban']), execTxt('systemctl', ['is-active', 'firewalld']), authFails24()]);
+  // SSH
+  const sd = sshdOptions();
+  if (!sd) add('SSH', 'ssh', 'SSH settings', 'unknown', 'Could not read /etc/ssh/sshd_config');
+  else {
+    const root = sd.permitrootlogin || 'prohibit-password', pw = sd.passwordauthentication || 'yes';
+    if (root === 'yes') add('SSH', 'ssh-root', 'Root can sign in over SSH', pw === 'yes' ? 'critical' : 'serious', pw === 'yes' ? 'Root login with a password is allowed — the most attacked account on the internet' : 'Root login is allowed (key only)', 'Set "PermitRootLogin no" in /etc/ssh/sshd_config and use a normal user with sudo, then: sudo systemctl reload ssh');
+    else if (root === 'no') add('SSH', 'ssh-root', 'Root SSH login is off', 'ok');
+    else add('SSH', 'ssh-root', 'Root can sign in with an SSH key only', 'info', `PermitRootLogin ${root}`, 'Optional: set "PermitRootLogin no" if nobody needs to log in as root');
+    if (pw === 'yes') add('SSH', 'ssh-pw', 'SSH accepts passwords', 'serious', 'Password logins can be brute-forced; keys are much safer', 'After adding your SSH key: set "PasswordAuthentication no" in /etc/ssh/sshd_config, then sudo systemctl reload ssh');
+    else add('SSH', 'ssh-pw', 'SSH password login is off (keys only)', 'ok');
+    if (fails) { const ok = fails.n < 20; add('SSH', 'ssh-fails', `${fails.n} failed SSH logins in 24 h`, ok ? (fails.n ? 'info' : 'ok') : pw === 'yes' ? 'serious' : 'info', fails.n ? `${fails.ips} different IPs${fails.top.length ? ' · most: ' + fails.top.join(', ') : ''}${pw === 'yes' ? '' : ' — harmless while password login is off'}` : 'No failed attempts', pw === 'yes' && !ok ? 'Turn off password login or install fail2ban: sudo apt install fail2ban' : ''); }
+    const banned = String(f2b || '').trim() === 'active';
+    add('SSH', 'f2b', banned ? 'fail2ban is blocking repeat attackers' : 'No brute-force blocker (fail2ban)', banned ? 'ok' : pw === 'yes' ? 'warning' : 'info', banned ? '' : 'Attackers can keep guessing without being blocked', banned ? '' : 'sudo apt install fail2ban (default settings protect SSH)');
+  }
+  // Firewall + open ports
+  const ufw = readTxt('/etc/ufw/ufw.conf'), ufwOn = ufw ? /^\s*ENABLED\s*=\s*yes/mi.test(ufw) : null, fwOn = ufwOn || String(fwd || '').trim() === 'active';
+  if (ufwOn === null && !fwOn) add('Network', 'fw', 'No firewall found', 'warning', 'Neither ufw nor firewalld is installed (cloud firewalls are not visible from here)', 'sudo apt install ufw; sudo ufw allow OpenSSH; sudo ufw allow 80,443/tcp; sudo ufw enable');
+  else if (!fwOn) add('Network', 'fw', 'Firewall is turned off', 'serious', 'ufw is installed but not enabled — every listening port is reachable', 'sudo ufw allow OpenSSH; sudo ufw allow 80,443/tcp; sudo ufw enable');
+  else add('Network', 'fw', 'Firewall is on', 'ok', ufwOn ? 'ufw enabled' : 'firewalld active');
+  const ports = ssTxt == null ? null : listenPorts(ssTxt);
+  if (!ports) add('Network', 'ports', 'Open ports', 'unknown', 'Could not list listening ports');
+  else {
+    const pub = ports.filter(p => p.scope === 'public'), risky = pub.filter(p => RISKY_PORTS[p.port]), other = pub.filter(p => !RISKY_PORTS[p.port] && ![22, 80, 443].includes(p.port));
+    if (fwOn && risky.length) add('Network', 'ports-risky', `${risky.length} database/remote-access port${risky.length > 1 ? 's' : ''} listen on all addresses`, 'warning', risky.map(p => `${RISKY_PORTS[p.port]} ${p.port}`).join(', ') + ' — the firewall should block them, but Docker-published ports skip ufw', 'Bind them to 127.0.0.1 (or the Tailscale IP) instead of 0.0.0.0; in Docker write "127.0.0.1:PORT:PORT" in ports');
+    else for (const p of risky) add('Network', 'port-' + p.port, `${RISKY_PORTS[p.port]} listens on all addresses (port ${p.port})`, fwOn ? 'warning' : 'serious', `${fwOn ? 'The firewall should block it, but Docker-published ports skip ufw' : 'No firewall — anyone on the internet can try to connect'}`, `Bind it to 127.0.0.1 (or the Tailscale IP) instead of 0.0.0.0${p.port >= 1024 ? '; in Docker use "127.0.0.1:' + p.port + ':…" in ports' : ''}`);
+    if (other.length) add('Network', 'ports-other', `${other.length} other port${other.length > 1 ? 's' : ''} open to all addresses`, fwOn ? 'info' : 'warning', other.map(p => p.port).join(', '), 'Close what is not needed or bind it to 127.0.0.1 / Tailscale');
+    if (!risky.length && !other.length) add('Network', 'ports', 'Only SSH / web ports are public', 'ok', `${ports.length} listening (others are local or Tailscale only)`);
+  }
+  // Updates
+  const un = readTxt('/var/lib/update-notifier/updates-available');
+  if (un != null) {
+    const all = +((/(\d+) updates? can be applied/i.exec(un) || [])[1] || 0), sec = +((/(\d+) of these updates? (?:is|are) (?:a )?(?:standard )?security/i.exec(un) || [])[1] || 0);
+    add('Updates', 'upd', sec ? `${sec} security update${sec > 1 ? 's' : ''} waiting` : all ? `${all} updates waiting (none security)` : 'System is up to date', sec >= 10 ? 'serious' : sec ? 'warning' : all > 50 ? 'info' : 'ok', all ? `${all} package updates in total` : '', sec || all ? 'sudo apt update && sudo apt upgrade' : '');
+  } else add('Updates', 'upd', 'Pending updates', 'unknown', 'Not an Ubuntu update-notifier system');
+  if (fs.existsSync('/var/run/reboot-required')) add('Updates', 'reboot', 'Restart needed to finish updates', 'warning', (readTxt('/var/run/reboot-required.pkgs') || '').split('\n').filter(Boolean).slice(0, 4).join(', '), 'Reboot at a quiet time: sudo reboot');
+  const au = readTxt('/etc/apt/apt.conf.d/20auto-upgrades');
+  if (au != null) { const on = /Unattended-Upgrade\s+"1"/.test(au); add('Updates', 'auto', on ? 'Security updates install automatically' : 'Automatic security updates are off', on ? 'ok' : 'warning', '', on ? '' : 'sudo apt install unattended-upgrades && sudo dpkg-reconfigure -plow unattended-upgrades'); }
+  // Files & access on this machine
+  const mode = f => { try { return fs.statSync(f).mode & 0o777; } catch { return null; } };
+  const others = fs.readFileSync('/etc/passwd', 'utf8').split('\n').map(l => l.split(':')).filter(p => +p[2] >= 1000 && +p[2] < 60000 && p[0] !== os.userInfo().username && !/nologin|false/.test(p[6] || '')).map(p => p[0]);
+  const hm = mode(HOME);
+  if (hm != null) add('Files', 'home', hm & 0o004 ? 'Your home folder is readable by other users' : 'Home folder is private', hm & 0o004 ? (others.length ? 'warning' : 'info') : 'ok', hm & 0o004 ? `${HOME} is ${hm.toString(8)}${others.length ? ' · other logins on this server: ' + others.slice(0, 5).join(', ') : ''}` : '', hm & 0o004 ? `chmod 750 ${HOME}` : '');
+  const leaks = [path.join(ROOT, '.env'), path.join(HOME, '.claude', '.credentials.json'), path.join(HOME, '.ssh', 'id_rsa'), path.join(HOME, '.ssh', 'id_ed25519'), path.join(HOME, '.git-credentials')].filter(f => { const m = mode(f); return m != null && m & 0o044; });
+  add('Files', 'secrets', leaks.length ? `${leaks.length} secret file${leaks.length > 1 ? 's' : ''} readable by others` : 'Secret files are private', leaks.length ? 'serious' : 'ok', leaks.map(f => f.replace(HOME, '~')).join(', '), leaks.length ? 'chmod 600 ' + leaks.map(f => f.replace(HOME, '~')).join(' ') : '');
+  // DevHub itself (only meaningful where people sign in)
+  if (Object.keys(users).length || viaTunnelConfigured()) {
+    const since = Date.now() - 864e5, rows = await auditRows(since).catch(() => []), fl = rows.filter(r => r.action === 'login-failed' && Date.parse(r.ts) > since);
+    add('DevHub', 'dh-fails', fl.length ? `${fl.length} failed DevHub sign-in${fl.length > 1 ? 's' : ''} in 24 h` : 'No failed DevHub sign-ins', fl.length >= 10 ? 'serious' : fl.length >= 3 ? 'warning' : fl.length ? 'info' : 'ok', fl.length ? 'Accounts tried: ' + [...new Set(fl.map(r => r.user))].slice(0, 6).join(', ') : '', fl.length >= 3 ? 'Check the Sign-ins page; change the password if an attempt was not you' : '');
+    if (!ADMIN_LOCAL_ONLY && viaTunnelConfigured()) add('DevHub', 'dh-admin', 'Admin can sign in from the internet', 'info', 'The admin account is reachable through the public address', 'Set ADMIN_LOCAL_ONLY=true in .env to allow admin only over Tailscale');
+    for (const x of Object.values(users)) {
+      if (x.disabled) continue;
+      const broad = (x.projects || []).filter(p => { const f = p.replace(/^[a-z0-9._-]+:/, ''); return f === '/' || f === HOME || f === '/home' || f === '/root'; }), edits = (x.modes || []).some(mm => mm === 'auto' || mm === 'acceptEdits');
+      if (broad.length) add('DevHub', 'dh-broad-' + x.username, `${x.username} can reach a whole home folder`, edits ? 'serious' : 'warning', `${broad.join(', ')}${edits ? ' with edit/auto mode — effectively full server access' : ''}`, 'Give them only their project folders (Users page)');
+    }
+  }
+  const score = Math.max(0, 100 - C.reduce((a, c) => a + SEC_W[c.status], 0));
+  return { server: SERVER_NAME, host: os.hostname(), at: Date.now(), score, checks: C };
+}
+function viaTunnelConfigured() { return !!process.env.PUBLIC_URL; }
+route('GET', /^\/api\/security-local$/, async (req, m, url, u) => { requireAdmin(u); return securityHere(); });
+let fleetSecCache = null;
+route('GET', /^\/api\/fleet-security$/, async (req, m, url, u) => {
+  requireAdmin(u);
+  if (fleetSecCache && Date.now() - fleetSecCache.at < 120e3 && url.searchParams.get('fresh') !== '1') return fleetSecCache.data;
+  const res = await Promise.all([[SERVER_NAME, null], ...Object.entries(servers)].map(async ([name, srv]) => {
+    if (!srv) return { ...(await securityHere()), server: name, ok: true, hub: true };
+    const ver = relay[name] && relay[name].info ? relay[name].info.version : null;
+    try {
+      const r = await remoteJson(srv, ADMIN, '/api/security-local', 15000); r.server = name; r.ok = true;
+      if (ver && ver !== CODE_VER) { r.checks.push({ cat: 'DevHub', id: 'agent-ver', title: 'DevHub agent is out of date', status: 'warning', detail: `running ${ver}, latest ${CODE_VER}`, fix: 'Servers page → Update' }); r.score = Math.max(0, r.score - SEC_W.warning); }
+      return r;
+    } catch (e) {
+      const old = /404|not found/i.test(String(e.message || e));
+      return { server: name, ok: false, old, at: Date.now(), score: null, checks: [old ? { cat: 'DevHub', id: 'agent-ver', title: 'Agent needs an update to report security', status: 'unknown', detail: '', fix: 'It updates itself automatically within a few minutes' } : { cat: 'DevHub', id: 'offline', title: 'Server is not answering', status: 'critical', detail: String(e.message || e).slice(0, 140), fix: 'Check that the server and its DevHub agent are running' }] };
+    }
+  }));
+  const scored = res.filter(r => r.score != null), data = { at: Date.now(), score: scored.length ? Math.round(scored.reduce((a, r) => a + r.score, 0) / scored.length) : null, min: scored.length ? Math.min(...scored.map(r => r.score)) : null, servers: res };
+  fleetSecCache = { at: Date.now(), data }; return data;
+});
 route('GET', /^\/api\/running-now$/, async (req, m, url, u) => { requireAdmin(u); return runningHere(); });
 route('GET', /^\/api\/fleet-running$/, async (req, m, url, u) => {
   requireAdmin(u);
