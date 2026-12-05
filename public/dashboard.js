@@ -98,9 +98,11 @@
   // ---------- heatmap weekday × hour (sequential, one hue) ----------
   function heatmap(heat) {
     const ramp = ['--vz-seq1', '--vz-seq2', '--vz-seq3', '--vz-seq4', '--vz-seq5'].map(css);
+    const bs = matchMedia('(max-width:600px)').matches ? 3 : 1, hz = h => String(h % 24).padStart(2, '0');
+    if (bs > 1) heat = heat.map(row => Array.from({ length: 24 / bs }, (_, i) => row.slice(i * bs, i * bs + bs).reduce((a, v) => a + v, 0)));
     const max = Math.max(1, ...heat.flat());
     const bin = v => (v ? Math.min(4, Math.floor((v / max) * 5 - 1e-9)) : -1);
-    const W = 760, L = 38, T = 4, cw = (W - L - 4) / 24, ch = 20, H = T + 7 * (ch + 3) + 20;
+    const W = bs > 1 ? 340 : 760, L = bs > 1 ? 34 : 38, T = 4, cw = (W - L - 4) / (24 / bs), ch = bs > 1 ? 24 : 20, H = T + 7 * (ch + 3) + 20;
     const s = sv('svg', { viewBox: `0 0 ${W} ${H}`, class: 'vz-chart', role: 'img' });
     const order = [1, 2, 3, 4, 5, 6, 0];
     order.forEach((wd, r) => {
@@ -108,12 +110,12 @@
       heat[wd].forEach((v, h) => {
         const b = bin(v);
         const c = sv('rect', { x: L + h * cw + 1, y: T + r * (ch + 3), width: cw - 2, height: ch, rx: 3, fill: b < 0 ? css('--vz-empty') : ramp[b], class: 'vz-cell' });
-        hover(c, e => showTip(e, `${WD[wd]} ${String(h).padStart(2, '0')}:00–${String(h + 1).padStart(2, '0')}:00`, [{ value: String(v), label: v === 1 ? 'prompt' : 'prompts' }]));
+        hover(c, e => showTip(e, `${WD[wd]} ${hz(h * bs)}:00–${hz(h * bs + bs)}:00`, [{ value: String(v), label: v === 1 ? 'prompt' : 'prompts' }]));
         s.append(c);
       });
     });
-    for (let h = 0; h < 24; h += 3) { const t = sv('text', { x: L + h * cw + cw / 2, y: H - 4, 'text-anchor': 'middle', class: 'vz-tick' }); t.textContent = String(h).padStart(2, '0') + 'h'; s.append(t); }
-    const legend = el('div', { class: 'vz-legend' }, [el('span', { class: 'small mute', text: 'Fewer' }), ...ramp.map(c => el('span', { class: 'vz-swatch', style: `background:${c}` })), el('span', { class: 'small mute', text: `More (max ${max} prompts / hour)` })]);
+    for (let h = 0; h < 24 / bs; h += bs > 1 ? 1 : 3) { const t = sv('text', { x: L + h * cw + cw / 2, y: H - 4, 'text-anchor': 'middle', class: 'vz-tick' }); t.textContent = hz(h * bs) + 'h'; s.append(t); }
+    const legend = el('div', { class: 'vz-legend' }, [el('span', { class: 'small mute', text: 'Fewer' }), ...ramp.map(c => el('span', { class: 'vz-swatch', style: `background:${c}` })), el('span', { class: 'small mute', text: `More (max ${max} prompts / ${bs > 1 ? bs + ' hours' : 'hour'})` })]);
     return el('div', {}, [s, legend]);
   }
 
@@ -271,7 +273,7 @@
       el('div', { class: 'sc-top-t' }, [el('div', { class: 'sc-eyebrow', text: 'Fleet security score' }),
         el('div', { class: 'sc-band sc-' + band }, [el('i', { text: BAND_IC[band], 'aria-hidden': 'true' }), el('span', { text: bandL })]),
         el('p', { class: 'sc-sub', text: `Average of ${list.filter(x => x.score != null).length} server${list.filter(x => x.score != null).length !== 1 ? 's' : ''}${list.some(x => x.score == null) ? ` (${list.filter(x => x.score == null).length} not reporting)` : ''}${worst && list.length > 1 ? ` · weakest: ${worst.server} (${worst.score})` : ''}` }), secChips(n)]),
-      el('div', { class: 'sc-act' }, [rb, el('span', { class: 'small mute', text: scanned < 1 ? 'Scanned just now' : `Scanned ${scanned} min ago` })])]));
+      secChips(n), el('div', { class: 'sc-act' }, [rb, el('span', { class: 'small mute', text: scanned < 1 ? 'Scanned just now' : `Scanned ${scanned} min ago` })])]));
     const grid = el('div', { class: 'sc-grid' });
     for (const s of list) {
       const checks = (s.checks || []).slice().sort((a, b) => SEC_ORDER[a.status] - SEC_ORDER[b.status]), bad = checks.filter(c => SEC_ORDER[c.status] <= 3), okN = checks.filter(c => c.status === 'ok').length;
@@ -479,7 +481,24 @@
 @media(max-width:900px){.rn-grid{grid-template-columns:minmax(0,1fr);gap:12px}.rn-big{font-size:17px}}
 @media(prefers-reduced-motion:reduce){.rn-c.busy .rn-dot,.rn-bar.ind i{animation:none}}
 .vz-root{--vz-prev:#b5afa4}
-.sc-root{display:flex;flex-direction:column;gap:14px}.sc-top{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:20px 22px!important;background:linear-gradient(135deg,var(--card) 55%,var(--card2))}
+@media(max-width:600px){
+.vz-root .vz-card-h{flex-direction:column!important;align-items:flex-start!important;gap:2px!important}.vz-root .vz-card-h h3{white-space:nowrap}
+.vz-hero .vz-quick{display:grid!important;grid-template-columns:repeat(3,1fr);gap:8px!important;overflow:visible!important;flex-wrap:nowrap}
+.vz-hero .vz-quick .btn{flex-direction:column;justify-content:center;gap:5px;padding:11px 4px!important;border-radius:16px!important;font-size:12px;line-height:1.15;text-align:center;white-space:normal;min-width:0;width:auto}
+.vz-hero .vz-quick .btn .i{width:19px;height:19px}
+.vz-root table.vz-t:not(.team-t),.vz-root table.vz-t:not(.team-t) tbody{display:block;width:100%}.vz-root table.vz-t:not(.team-t) thead{display:none}
+.vz-root table.vz-t:not(.team-t) tr{display:flex;flex-wrap:wrap;align-items:center;gap:3px 14px;padding:11px 2px;border-bottom:1px solid var(--line)}.vz-root table.vz-t:not(.team-t) tbody tr:last-child{border-bottom:0}
+.vz-root table.vz-t:not(.team-t) td{display:block;border:0!important;padding:0!important;text-align:left!important;width:auto!important;max-width:100%}
+.vz-root table.vz-t:not(.team-t) td:first-child{flex:1 1 100%;min-width:0}
+.vz-root table.vz-t:not(.team-t) td:not(:first-child){font-size:12.5px;color:var(--mute)}.vz-root table.vz-t:not(.team-t) td:not(:first-child) b{color:var(--ink)}
+.vz-root table.vz-t:not(.team-t) td[data-label]:not(:first-child)::before{content:attr(data-label) " ";color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.04em;margin-right:2px}
+.vz-root table.vz-t:not(.team-t) td[data-label=""]{flex:1 1 100%}.vz-root table.vz-t:not(.team-t) td[data-label=""] .vz-thin{width:100%}
+.vz-root table.vz-t:not(.team-t) td.mono div,.vz-root table.vz-t:not(.team-t) td div{max-width:100%!important}
+.vz-root table.vz-t:not(.team-t) td:first-child .st-f b,.vz-root table.vz-t:not(.team-t) td:first-child>b{white-space:normal}
+.sc-top{display:grid!important;grid-template-columns:auto 1fr;align-items:center}.sc-top .sc-ring{width:88px!important;height:88px!important}.sc-top .sc-ring svg{width:88px;height:88px}.sc-top .sc-ring b{font-size:23px}
+.sc-top .sc-chips,.sc-act{grid-column:1/-1}.sc-top-t{min-width:0}.sc-top-t .sc-chips{display:none}.sc-top>.sc-chips{display:flex!important;margin:0}
+}
+.sc-top>.sc-chips{display:none}.sc-root{display:flex;flex-direction:column;gap:14px}.sc-top{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:20px 22px!important;background:linear-gradient(135deg,var(--card) 55%,var(--card2))}
 .sc-ring{position:relative;flex:none;display:grid;place-items:center}.sc-ring svg{position:absolute;inset:0}.sc-ring b{position:relative;font-size:30px;font-weight:750;letter-spacing:-.03em;color:var(--ink);font-variant-numeric:tabular-nums}.sc-card .sc-ring b{font-size:16px}
 .sc-arc{transition:stroke-dasharray .6s ease}.sc-good .sc-arc{stroke:var(--st-good)}.sc-warn .sc-arc{stroke:var(--st-warn)}.sc-serious .sc-arc{stroke:var(--st-serious)}.sc-crit .sc-arc{stroke:var(--st-crit)}.sc-unknown .sc-arc{stroke:var(--dim)}
 .sc-top-t{flex:1;min-width:220px;display:flex;flex-direction:column;gap:6px}.sc-eyebrow{font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}.sc-sub{margin:0;color:var(--mute);font-size:13.5px}
@@ -805,6 +824,7 @@
         if (cur) cur.append(n);
       }
     }
+    for (const t of root.querySelectorAll('table.vz-t')) { const hs = [...t.querySelectorAll('thead th')].map(h => h.textContent.trim()); if (hs.length) for (const tr of t.querySelectorAll('tbody tr')) [...tr.children].forEach((td, i) => td.setAttribute('data-label', hs[i] || '')); }
     main.replaceChildren(root);
     const t0 = Date.now();
     refreshTimer = setInterval(() => {
